@@ -305,11 +305,12 @@ function endCourse(K, info) {
       } else if (it.kind === 'ball') {
         const p = it.pos(t); it.live = !!p; c.on = !!p; if (p) { const f = ahead(it.yaw), cp = Math.cos(it.host.pitch); it.x = p[0]; it.y = p[1]; it.z = p[2]; it.roll = it.gone(t) / it.r; c.c[0] = p[0]; c.c[1] = p[1]; c.c[2] = p[2]; c.v[0] = -f[0] * it.speed * cp; c.v[1] = -Math.sin(it.host.pitch) * it.speed; c.v[2] = -f[1] * it.speed * cp; }
       } else if (it.kind === 'boulder' && w.p) {
-        const q = it.pts[0], d0 = Math.hypot(w.p[0] - q[0], w.p[2] - q[2]);
-        if (!it.on && !it.done && d0 > it.start && d0 < it.start + 6 && Math.abs(w.p[1] - q[1]) < 3) { it.on = true; it.s = -1.5; it.v = 2; ev.push({ k: 'boulder', it }); }
+        /* it only wakes once you are well past the place where it lands */
+        const q = it.pts[0], q1 = it.pts[1], dx = q1[0] - q[0], dz = q1[2] - q[2], dl = Math.hypot(dx, dz) || 1, gone = ((w.p[0] - q[0]) * dx + (w.p[2] - q[2]) * dz) / dl, off = Math.abs((w.p[0] - q[0]) * dz - (w.p[2] - q[2]) * dx) / dl;
+        if (!it.on && !it.done && gone > it.start && gone < it.start + 9 && off < 6 && Math.abs(w.p[1] - q[1]) < 3) { it.on = true; it.landed = false; it.s = -1.5; it.v = 3; ev.push({ k: 'boulder', it }); }
         if (it.on) {
           const L = it.len[it.len.length - 1], a = it.point(Math.max(0, it.s)), gap = Math.hypot(w.p[0] - a[0], w.p[2] - a[2]); it.near = gap;
-          if (it.s < L) { const want = P.clamp(5.0 + (gap - 10) * 0.35, 4.0, 9.0); it.v += (want - it.v) * Math.min(1, dt * 1.2); it.s += it.v * dt; const b = it.point(Math.min(L, Math.max(0, it.s) + 0.3)), l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1; if (it.s > 0.1) it.dir = [(b[0] - a[0]) / l, 0, (b[2] - a[2]) / l]; it.x = a[0]; it.y = a[1] + it.r; it.z = a[2]; }
+          if (it.s < L) { const want = P.clamp(3.9 + (gap - 6) * 1.15, 3.9, 14); it.v += (want - it.v) * Math.min(1, dt * 2.6); it.s += it.v * dt; const b = it.point(Math.min(L, Math.max(0, it.s) + 0.3)), l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1; if (it.s > 0.1) it.dir = [(b[0] - a[0]) / l, 0, (b[2] - a[2]) / l]; it.x = a[0]; it.y = a[1] + it.r + Math.max(0, -it.s) * 3.4; it.z = a[2]; if (it.s >= 0 && !it.landed) { it.landed = true; ev.push({ k: 'boom', it }); } }
           else { it.fall += dt; it.x += it.dir[0] * it.v * dt; it.z += it.dir[2] * it.v * dt; it.y -= 20 * it.fall * dt; if (it.fall > 2.2) { it.on = false; it.done = true; it.near = 99; } }
           it.roll += it.v / it.r * dt;
           if (Math.hypot(w.p[0] - it.x, w.p[1] - it.y, w.p[2] - it.z) < it.r + 0.42 && !w.flat) { w.flat = true; ev.push({ k: 'flat', it }); w.v[0] = it.dir[0] * 9; w.v[2] = it.dir[2] * 9; w.v[1] = 6; w.noControl = 3; }

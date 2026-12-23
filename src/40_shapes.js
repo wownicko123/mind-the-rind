@@ -73,7 +73,7 @@ function sdfMesh(sdf, lo, hi, cell, color) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (col) { geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.userData.paint = color; }
   geo.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
   geo.computeBoundingSphere();
   return geo;
@@ -105,25 +105,43 @@ function mergeGeo(list) {
 }
 const M4 = (x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz));
 
-/* give a standard material fine surface detail and light that leaks through it */
+/* give a standard material fine surface detail and light that leaks through it.
+   The numbers are uniforms: tune(mat, {...}) changes them later without a new shader */
 function organic(mat, o = {}) {
-  const { bump = 0, freq = 30, mottle = 0, leak = 0, leakCol = [1, .6, .3], thru = 0, amb = [1, 1, 1] } = o;
+  const U = mat.userData.org = { oBump: { value: new THREE.Vector4() }, oLeak: { value: new THREE.Vector4() }, oAmb: { value: new THREE.Vector4() } }; mat.userData.look = {};
+  tune(mat, o); const bump = o.bump ? 1 : 0, leak = o.leak || o.thru ? 1 : 0;
   mat.onBeforeCompile = s => {
+    Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP; varying mat3 vNMx;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP = position; vNMx = normalMatrix;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP; varying mat3 vNMx;')
-      .replace('#include <color_fragment>', `#include <color_fragment>\n{ float n = vn3(vOP * ${(freq * .22).toFixed(2)}) * .6 + vn3(vOP * ${(freq * .9).toFixed(2)}) * .4; diffuseColor.rgb *= 1. + (n - .5) * ${(mottle * 2).toFixed(3)}; }`)
-      .replace('#include <normal_fragment_maps>', bump ? `#include <normal_fragment_maps>\n{ vec3 q = vOP * ${freq.toFixed(1)}; float e = .35; float n0 = vn3(q); vec3 gr = vec3(vn3(q + vec3(e,0,0)) - n0, vn3(q + vec3(0,e,0)) - n0, vn3(q + vec3(0,0,e)) - n0) / e; vec3 fq = fwidth(q); float fw = clamp(1.2 - fq.x - fq.y - fq.z, 0., 1.); normal = normalize(normal - vNMx * gr * ${bump.toFixed(3)} * fw); }` : '#include <normal_fragment_maps>')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 oBump, oLeak, oAmb; varying vec3 vOP; varying mat3 vNMx;')
+      .replace('#include <color_fragment>', `#include <color_fragment>\n{ vec3 q = vOP * oBump.y * vec3(1., 1., oAmb.w); float n = vn3(q * .22) * .6 + vn3(q * .9) * .4; diffuseColor.rgb *= 1. + (n - .5) * oBump.z; }`)
+      .replace('#include <normal_fragment_maps>', bump ? `#include <normal_fragment_maps>\n{ vec3 q = vOP * oBump.y * vec3(1., 1., oAmb.w); float e = .35; float n0 = vn3(q); vec3 gr = vec3(vn3(q + vec3(e,0,0)) - n0, vn3(q + vec3(0,e,0)) - n0, vn3(q + vec3(0,0,e)) - n0) / e; vec3 fq = fwidth(q); float fw = clamp(1.2 - fq.x - fq.y - fq.z, 0., 1.); normal = normalize(normal - vNMx * gr * oBump.x * fw); }` : '#include <normal_fragment_maps>')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        #if NUM_DIR_LIGHTS > 0
+        #if NUM_DIR_LIGHTS > 0 && ${leak}
         { float nl = dot(normal, directionalLights[0].direction); float wrap = max(0., (nl + .45) / 1.45) - max(0., nl);
           float back = pow(max(0., dot(-geometryViewDir, directionalLights[0].direction)), 2.) * .8 + max(0., -nl) * .55;
-          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(${leakCol.map(v => v.toFixed(3)).join(',')}) * directionalLights[0].color * (wrap * ${leak.toFixed(3)} + back * ${thru.toFixed(3)}) * .3183; }
+          reflectedLight.directDiffuse += diffuseColor.rgb * oLeak.rgb * directionalLights[0].color * (wrap * oLeak.w + back * oBump.w) * .3183; }
         #endif
-        reflectedLight.indirectDiffuse *= vec3(${amb.map(v => v.toFixed(3)).join(',')});`);
+        reflectedLight.indirectDiffuse *= oAmb.rgb;`);
   };
-  const key = JSON.stringify(o); mat.customProgramCacheKey = () => 'org' + key;
+  mat.customProgramCacheKey = () => 'org' + bump + leak;
   return mat;
 }
+function tune(mat, o) {
+  const k = Object.assign({ bump: 0, freq: 30, mottle: 0, leak: 0, leakCol: [1, .6, .3], thru: 0, amb: [1, 1, 1], streak: 1 }, mat.userData.look, o), U = mat.userData.org; mat.userData.look = k;
+  U.oBump.value.set(k.bump, k.freq, k.mottle * 2, k.thru); U.oLeak.value.set(...k.leakCol, k.leak); U.oAmb.value.set(...k.amb, k.streak); return mat;
+}
+/* run a colour function over a finished mesh again: how one wheel becomes five cheeses */
+function repaint(geo, fn = geo.userData.paint) {
+  geo.userData.paint = fn; const p = geo.attributes.position.array, n = geo.attributes.normal.array, c = geo.attributes.color; for (let i = 0; i < p.length; i += 3) { const q = fn(p[i], p[i + 1], p[i + 2], n[i], n[i + 1], n[i + 2]); c.array[i] = q[0]; c.array[i + 1] = q[1]; c.array[i + 2] = q[2]; } c.needsUpdate = true; return geo;
+}
+/* box with round edges */
+function rbox(w, h, l, r = 0.05, seg = 3) {
+  const n = seg * 2 + 1, g = new THREE.BoxGeometry(1, 1, 1, n, n, n), p = g.attributes.position, q = g.attributes.normal, half = 0.5 / n, v = new THREE.Vector3(), k = new THREE.Vector3(); r = Math.min(r, w / 2, h / 2, l / 2);
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); k.set(v.x - Math.sign(v.x) * half, v.y - Math.sign(v.y) * half, v.z - Math.sign(v.z) * half).normalize(); p.setXYZ(i, Math.sign(v.x) * (w / 2 - r) + k.x * r, Math.sign(v.y) * (h / 2 - r) + k.y * r, Math.sign(v.z) * (l / 2 - r) + k.z * r); q.setXYZ(i, k.x, k.y, k.z); }
+  g.computeBoundingSphere(); return g;
+}
+const turned = (pts, seg = 32) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), seg);
 function canvasTex(w, h, draw, o = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c); t.colorSpace = o.data ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.anisotropy = 8;

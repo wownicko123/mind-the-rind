@@ -4,12 +4,12 @@ if (typeof require !== 'undefined' && typeof courseKit === 'undefined') Object.a
  *  par is a brisk time in seconds; it sets the ratings.
  * ------------------------------------------------------------------ */
 const LEVELS = [
-  { id: 'cheddar', name: 'Morning Cheddar', sky: 'morning', cheese: 'cheddar', par: 118, make: morningCheddar },
-  { id: 'leicester', name: 'Red Leicester Sunset', sky: 'sunset', cheese: 'leicester', par: 112, make: leicesterSunset },
-  { id: 'brie', name: 'Brie Cold Outside', sky: 'snow', cheese: 'brie', par: 118, make: brieCold },
-  { id: 'stilton', name: 'Midnight Stilton', sky: 'night', cheese: 'stilton', par: 118, make: midnightStilton },
-  { id: 'edam', name: 'Great Balls of Edam', sky: 'storm', cheese: 'edam', par: 112, make: ballsOfEdam },
-  { id: 'dip', name: 'Lucky Dip', sky: 'morning', cheese: 'cheddar', par: 100, dip: true },
+  { id: 'cheddar', name: 'Morning Cheddar', about: 'Planks, crackers, lifts and a mousetrap.', sky: 'morning', cheese: 'cheddar', par: 118, make: morningCheddar },
+  { id: 'leicester', name: 'Red Leicester Sunset', about: 'Butter, rolling pins and a very keen toaster.', sky: 'sunset', cheese: 'leicester', par: 82, make: leicesterSunset },
+  { id: 'brie', name: 'Brie Cold Outside', about: 'Ice, gusts and a climb round a candle.', sky: 'snow', cheese: 'brie', par: 85, make: brieCold },
+  { id: 'stilton', name: 'Midnight Stilton', about: 'Swinging cheeses, vanishing planks and the moon.', sky: 'night', cheese: 'stilton', par: 100, make: midnightStilton },
+  { id: 'edam', name: 'Great Balls of Edam', about: 'Things roll at you. Then something very large rolls after you.', sky: 'storm', cheese: 'edam', par: 92, make: ballsOfEdam },
+  { id: 'dip', name: 'Lucky Dip', about: 'A course nobody has ridden before.', sky: 'morning', cheese: 'cheddar', par: 80, dip: true },
 ];
 
 /* 1. The original. Its layout is fixed: best times depend on it. */
@@ -166,7 +166,7 @@ function brieCold(k) {
   arc(3, 3.4, 0.8, -0.8, 1.2); deck(6.4, 5, { gap: 3.4, dx: 0.8, dy: -0.8, trim: T.red }); deck(6.4, 16, { kind: 'ramp', pitch: -0.2, skin: 'ice', trim: T.green }); row(4); deck(6.8, 10, { trim: T.red });
 
   arc(2, 2.6);
-  gate('Frozen Lifts', 'Ice decks slide away under you. Land in the middle.').place(deck(7, 8, { gap: 2.6, trim: T.blue }));
+  gate('Frozen Lifts', 'They swing wide up here. Wait for the deck to come to you.').place(deck(7, 8, { gap: 2.6, trim: T.blue }));
   const ride = it => crumb([it.x, it.y, it.z], { ride: it });
   ride(lift(2.4, 0, 'side', 2.4, 6, 0, 5.4)); arc(1, 2.4, 0, 0, 1.2); ride(lift(2.4, 0.2, 'fore', 1.0, 4.4, 1, 5.2)); arc(1, 2.8, 0, 0, 1.2); ride(lift(2.8, 0.2, 'side', 2.8, 5.6, 2, 5.2)); arc(2, 2.6);
   deck(8, 8, { gap: 2.6, trim: T.blue }); corner(-1);
@@ -220,7 +220,7 @@ function midnightStilton(k) {
 function ballsOfEdam(k) {
   const { gate, deck, row, arc, corner, balls, chase, crackers, swing, toast, pin, round, bend, seesaw, bigTrap, finale, node, at, nav, slats, blinks } = k;
   gate('Red Sky in the Morning', "Shepherd's warning.", { back: 2.6 }).place(deck(8, 14, { trim: T.red })); row(3);
-  arc(3, 3.4); const p = deck(6, 14, { gap: 3.4, trim: T.red }); pin(p, { mid: 1.5, range: 3, period: 4.8 }); row(3);
+  arc(3, 3.4); const p = deck(6, 18, { gap: 3.4, trim: T.red }); pin(p, { mid: 2.6, range: 3, period: 5.2 }); row(3);
   arc(3, 3.6, 0.8); deck(6, 9, { gap: 3.6, dx: 0.8, trim: T.plum }); row(2);
 
   arc(2, 2.6);
