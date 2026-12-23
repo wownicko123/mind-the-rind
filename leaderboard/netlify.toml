@@ -1,0 +1,6 @@
+# The score keeper for the public page. The game itself lives on GitHub Pages.
+[build]
+  publish = "public"
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"

@@ -42,6 +42,11 @@ const Phys = (() => {
     return { shape: 'cyl', on: true, c: [cx, cy, cz], r, hh, v: [0, 0, 0], w: [0, 0, 0], rad: Math.hypot(r, hh), load: 0, hit: 0, bounce: 0.1, own: null };
   }
 
+  /* capsule lying along its own X axis; half length 0 makes a ball */
+  function cap(cx, cy, cz, r, hl = 0, yaw = 0) {
+    const b = box(cx, cy, cz, hl + r, r, r, yaw); b.shape = 'cap'; b.r = r; b.hl = hl; b.rad = hl + r; b.bounce = 0.35; return b;
+  }
+
   function makeWheel() {
     return {
       p: [0, R, 0], v: [0, 0, 0], yaw: 0, lean: 0, leanV: 0, spin: 0, ang: 0,
@@ -55,17 +60,25 @@ const Phys = (() => {
      Works in the shape's own frame. Result in O. */
   const O = { d: 0, nx: 0, ny: 0, nz: 0, qx: 0, qy: 0, qz: 0 };
   function closest(px, py, pz, axx, axy, axz, s) {
-    let hx, hy, hz, isCyl = s.shape === 'cyl', r = 0, hh = 0;
-    if (isCyl) { r = s.r; hh = s.hh; } else { hx = s.h[0]; hy = s.h[1]; hz = s.h[2]; }
+    let hx, hy, hz, isCyl = s.shape === 'cyl', isCap = s.shape === 'cap', r = 0, hh = 0;
+    if (isCap) { r = s.r; hh = s.hl; } else if (isCyl) { r = s.r; hh = s.hh; } else { hx = s.h[0]; hy = s.h[1]; hz = s.h[2]; }
     let qx, qy, qz;
     const onShape = (x, y, z) => {
-      if (isCyl) {
+      if (isCap) {
+        const t = clamp(x, -hh, hh), l = Math.hypot(x - t, y, z), k = l > r ? r / l : 1;
+        qx = t + (x - t) * k; qy = y * k; qz = z * k;
+      } else if (isCyl) {
         const l = Math.hypot(x, z), k = l > r ? r / l : 1;
         qx = x * k; qz = z * k; qy = clamp(y, -hh, hh);
       } else { qx = clamp(x, -hx, hx); qy = clamp(y, -hy, hy); qz = clamp(z, -hz, hz); }
     };
     onShape(px, py, pz);
     let dx = 0, dy = 0, dz = 0;
+    if (isCap && Math.hypot(px - clamp(px, -hh, hh), py, pz) < r) {
+      const t = clamp(px, -hh, hh), l = Math.hypot(px - t, py, pz) || 1e-6;
+      O.d = l - r; O.nx = (px - t) / l; O.ny = py / l; O.nz = pz / l; O.qx = t + O.nx * r; O.qy = O.ny * r; O.qz = O.nz * r;
+      return O;
+    }
     if (qx === px && qy === py && qz === pz) {           // centre is inside: push out the nearest way
       const top = (isCyl ? hh : hy) - py;
       O.d = -top; O.nx = 0; O.ny = 1; O.nz = 0; O.qx = px; O.qy = py + top; O.qz = pz;
@@ -94,7 +107,7 @@ const Phys = (() => {
     const dist = Math.hypot(nx, ny, nz);
     if (dist < 1e-5) {                                    // disc cuts the surface: lift it out
       O.d = 0; O.nx = 0; O.ny = 1; O.nz = 0;
-      if (py < (isCyl ? hh : hy)) { const l = Math.hypot(px - qx, pz - qz) || 1; O.nx = (px - qx) / l; O.nz = (pz - qz) / l; O.ny = 0; }
+      if (isCap || py < (isCyl ? hh : hy)) { const l = Math.hypot(px - qx, pz - qz) || 1; O.nx = (px - qx) / l; O.nz = (pz - qz) / l; O.ny = 0; }
     } else { O.d = dist; O.nx = nx / dist; O.ny = ny / dist; O.nz = nz / dist; }
     O.qx = qx; O.qy = qy; O.qz = qz;
     return O;
@@ -158,8 +171,8 @@ const Phys = (() => {
       v[0] += rx * side + fx * fwd; v[2] += rz * side + fz * fwd;
     }
 
-    /* gravity, heavier once the jump key is let go */
-    let g = G;
+    /* gravity, heavier once the jump key is let go, lighter on the moon */
+    let g = G * (w.gk || 1);
     if (w.jumping && v[1] > 2.6 && !inp.jump) g *= 2.3;
     if (v[1] < 0) w.jumping = false;
     v[1] -= g * dt;
@@ -213,16 +226,16 @@ const Phys = (() => {
       let tl = Math.hypot(tx, ty, tz);
       if (tl > 0.05) {
         tx /= tl; ty /= tl; tz /= tl;
-        const cap = Math.max(jn, G * dt * Math.max(0, ny)) ;
+        const load = Math.max(jn, G * dt * Math.max(0, ny)), grip = b.grip === undefined ? 1 : b.grip;
         const slipV = ux * tx + uy * ty + uz * tz - w.spin * R;
         let jt = -slipV / (1 + 1 / K);
-        jt = clamp(jt, -MU * cap, MU * cap);
+        jt = clamp(jt, -MU * grip * load, MU * grip * load);
         v[0] += tx * jt; v[1] += ty * jt; v[2] += tz * jt;
         w.spin -= jt / (K * R);
         slip = Math.max(slip, Math.abs(slipV));
         const lx = ty * nz - tz * ny, ly = tz * nx - tx * nz, lz = tx * ny - ty * nx;
         let js = -(ux * lx + uy * ly + uz * lz);
-        js = clamp(js, -MU_SIDE * cap, MU_SIDE * cap);
+        js = clamp(js, -MU_SIDE * grip * load, MU_SIDE * grip * load);
         v[0] += lx * js; v[1] += ly * js; v[2] += lz * js;
       }
       if (ny > best) { best = ny; bn = [nx, ny, nz]; bg = b; }
@@ -246,6 +259,6 @@ const Phys = (() => {
     w.speed = vf;
   }
 
-  return { R, RR, RD, G, JUMP, VMAX, clamp, mix, sstep, box, cyl, orient, makeWheel, step, closest, O };
+  return { R, RR, RD, G, JUMP, VMAX, clamp, mix, sstep, box, cyl, cap, orient, makeWheel, step, closest, O };
 })();
 if (typeof module !== 'undefined') module.exports = { Phys };
