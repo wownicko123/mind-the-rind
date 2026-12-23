@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Mind the Rind</title>
-<meta name="claude:search" content="A 3D browser game: a fluffy white mouse in a gingham scarf rides a wheel of cheese along plank decks above a sea of clouds, rolling, leaning and hopping over the gaps. Ten sections with cream crackers, balloon lifts, lazy Susans, seesaws and mousetraps, a timer and cheese crumbs to collect. Also known as: mouse game, cheese wheel game, rolling wheel platformer, balance and jump game.">
+<meta name="claude:search" content="A 3D browser game: a fluffy white mouse in a gingham scarf rides a wheel of cheese along plank decks above a sea of clouds, rolling, leaning and hopping over the gaps. Five courses (Morning Cheddar, Red Leicester Sunset, Brie Cold Outside, Midnight Stilton, Great Balls of Edam) and a random Lucky Dip, with crackers, balloon lifts, butter, ice, rolling pins, swinging cheeses, vanishing planks and a giant Edam that chases you. Timer, crumbs, ratings and a leaderboard. Also known as: mouse game, cheese wheel game, rolling wheel platformer, balance and jump game.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Nunito:wght@600;800;900&display=swap">
@@ -21,6 +21,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-
 .go{font:400 26px/1 var(--disp);color:var(--ink);background:var(--cheese);min-height:60px;padding:0 34px 3px;border-radius:18px;box-shadow:inset 0 -6px 0 var(--rind),0 3px 0 #0b334d66;transition:transform .12s,box-shadow .12s,background .15s;white-space:nowrap}
 .go:hover{background:#ffd35c}.go:active{transform:translateY(3px);box-shadow:inset 0 -3px 0 var(--rind)}
 .alt{min-height:48px;padding:0 20px;border-radius:14px;box-shadow:inset 0 0 0 2px #ffeec266;white-space:nowrap}.alt:hover{box-shadow:inset 0 0 0 2px var(--cream)}
+svg.ch{width:40px;height:40px;flex:none;display:block}
 kbd{display:inline-grid;place-items:center;min-width:32px;height:32px;padding:0 9px;margin-inline-end:4px;border-radius:8px;background:var(--cream);color:var(--deep);font:900 15px/1 Nunito,system-ui,sans-serif;box-shadow:inset 0 -3px 0 #d9b978}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -36,6 +37,12 @@ background:radial-gradient(circle at 12% 18%,#e99a1f 0 7vmax,#0000 7.15vmax),rad
 .ready #load{opacity:0;visibility:hidden}.bad .band{display:none}
 </style>
 <div id="load"><h1>Mind the Rind</h1><div class="band"><div id="bar"></div></div><p id="stage" role="status">Setting the table</p></div>
+
+<style>
+#hole{position:fixed;inset:0;z-index:3;display:grid;align-content:center;justify-items:center;gap:10px;padding:24px 24px 34vh;text-align:center;color:var(--ink);pointer-events:none;opacity:0}
+[data-busy] #hole{opacity:1;transition:opacity .12s}#hole h2{font-size:clamp(34px,6.4vw,64px)}#hole p{font-size:18px;max-width:26em}[data-mode=away] #hole{padding-bottom:24px}
+</style>
+<div id="hole" role="status"><h2 id="holeName"></h2><p id="holeText"></p></div>
 
 <style>
 #hud{position:fixed;inset:0;pointer-events:none;padding:14px 16px;display:none}
@@ -78,33 +85,64 @@ background:radial-gradient(circle at 12% 18%,#e99a1f 0 7vmax,#0000 7.15vmax),rad
 </div>
 
 <style>
-#title{position:fixed;inset:auto 0 clamp(18px,6vh,60px);display:none;padding:34px max(5vw,22px) 32px}[data-mode=title] #title{display:block}
-#title .in{max-width:1180px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 32px;align-items:center}
-#title h1{font-size:clamp(44px,6.6vw,84px)}#title .go{font-size:34px;min-height:78px;padding:0 50px 5px;border-radius:22px}
-#title .how{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;font-size:16px}#title .how span{display:flex;align-items:center;white-space:nowrap}#best{justify-self:end;font-size:15px}
+#title{position:fixed;z-index:4;inset:auto 0 clamp(12px,4vh,44px);display:none;padding:30px max(4vw,18px) 28px}[data-mode=title] #title{display:block}
+#title .in{max-width:1220px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 28px;align-items:center}
+#title h1{font-size:clamp(40px,5.6vw,72px)}#title .cta{display:flex;gap:14px;align-items:center;justify-self:end}#title .go{font-size:32px;min-height:70px;padding:0 46px 5px;border-radius:21px}
+#levels{grid-column:1/-1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}
+.lv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1px 10px;align-items:center;text-align:start;min-height:68px;padding:8px 12px 9px 9px;border-radius:16px;box-shadow:inset 0 0 0 2px #ffeec23d;transition:background .15s,color .15s}
+.lv svg{grid-row:1/3}.lv b{font:400 16.5px/1.08 var(--disp);align-self:end}.lv span{font-size:13.5px;line-height:1.2;opacity:.82;align-self:start;font-variant-numeric:tabular-nums}
+.lv:hover{box-shadow:inset 0 0 0 2px var(--cream)}.lv[aria-checked=true]{background:var(--cheese);color:var(--ink);box-shadow:inset 0 -5px 0 var(--rind)}.lv[aria-checked=true] span{opacity:1}
+#title .how{display:flex;flex-wrap:wrap;gap:9px 22px;align-items:center;font-size:15.5px}#title .how span{display:flex;align-items:center;white-space:nowrap}#best{justify-self:end;font-size:15px;text-align:end}#best button{min-height:36px;padding:0 14px;margin-inline-start:12px;border-radius:12px}
 .touch .desk,.hand{display:none!important}.touch .hand{display:block!important}#title .how .hand{white-space:normal}
-@media(max-width:720px){#title .in{grid-template-columns:minmax(0,1fr);gap:16px}#title .go{width:100%;min-height:66px}#best{justify-self:start}#best:empty{display:none}#title .how{gap:8px 16px;font-size:15px}}
-@media(max-height:520px){#title{padding-block:22px;bottom:10px}#title h1{font-size:38px}#title .go{min-height:56px;font-size:26px}}
+@media(max-width:1240px){#levels{grid-template-columns:repeat(3,minmax(0,1fr))}.lv{min-height:60px}#title .how,#best{grid-column:1/-1;justify-self:start}#best{order:4;text-align:start}#title .how{order:5}}
+@media(max-width:720px){#title{padding-inline:0}#title .in{grid-template-columns:minmax(0,1fr);gap:13px;padding-inline:18px}#title h1{font-size:40px}#title .cta{display:grid;grid-template-columns:minmax(0,1fr) auto;order:4;justify-self:stretch}#title .go{min-height:62px;padding-inline:20px}#title .cta .alt{min-height:62px;border-radius:19px}
+#levels{display:flex;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none;margin-inline:-18px;padding:2px 18px;touch-action:pan-x}#levels::-webkit-scrollbar{display:none}.lv{flex:0 0 196px;scroll-snap-align:center}
+#title .how{font-size:14.5px;gap:6px 14px}#best{order:2}#best:empty{display:none}}
+@media(max-height:620px){#title{padding-block:22px 20px;bottom:8px}#title h1{font-size:34px}#title .go{min-height:52px;font-size:25px}#title .in{gap:9px 20px}.lv{min-height:52px;padding-block:5px 6px}.lv svg.ch{width:32px;height:32px}}
+@media(max-height:470px){#title .how{display:none}}
 </style>
 <section id="title" class="band"><div class="in">
-  <h1>Mind the Rind</h1><button id="play" class="go">Play</button>
-  <p class="how"><span class="desk"><kbd>W</kbd><kbd>S</kbd>roll</span><span class="desk"><kbd>A</kbd><kbd>D</kbd>lean and steer</span><span class="desk"><kbd>Space</kbd>hop the gaps, hold for higher</span><span class="desk"><kbd>R</kbd>back to the last flags</span><span class="hand">Drag on the left to roll and steer. Tap Hop to clear the gaps.</span></p>
+  <h1>Mind the Rind</h1><div class="cta"><button id="play" class="go">Play</button><button id="topBtn" class="alt">Leaderboard</button></div>
+  <div id="levels" role="radiogroup" aria-label="Choose a course"></div>
+  <p class="how"><span class="desk"><kbd>W</kbd><kbd>S</kbd>roll</span><span class="desk"><kbd>A</kbd><kbd>D</kbd>lean and steer</span><span class="desk"><kbd>Space</kbd>hop, hold for higher</span><span class="desk"><kbd>R</kbd>last flags</span><span class="hand">Drag on the left to roll and steer. Tap Hop to clear the gaps.</span></p>
   <p id="best"></p>
 </div></section>
 
 <style>
-.sheet{position:fixed;inset:0;display:none;align-content:center}
-.sheet>.band{padding:40px max(5vw,22px) 38px}.sheet .in{max-width:760px;margin:auto;display:grid;gap:18px;justify-items:center;text-align:center}
+.sheet{position:fixed;z-index:5;inset:0;display:none;align-content:center;overflow:auto;overscroll-behavior:contain}
+.sheet>.band{padding:38px max(4vw,18px) 36px}.sheet .in{max-width:800px;margin:auto;display:grid;gap:16px;justify-items:center;text-align:center}
 .acts{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:center}
 [data-mode=pause] #pause{display:grid;background:#0b334d4d}
-[data-mode=finish] #finish{display:grid;align-content:end;padding-bottom:clamp(14px,5vh,48px)}
-#rank{font-size:clamp(46px,8vw,84px)}#sum{font-size:18px}#record{font-size:16px}
+[data-mode=finish] #finish{display:grid;align-content:end;padding-bottom:clamp(12px,4vh,40px)}
+#rank{font-size:clamp(42px,7vw,76px)}#sum{font-size:18px}#record{font-size:16px}
 #scale{list-style:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;border-radius:12px;overflow:hidden;background:var(--deep)}#scale li{padding:9px 4px;font-size:15px;line-height:1.15;display:grid;place-items:center}#scale li+li{box-shadow:inset 2px 0 0 #ffeec229}#scale .me{background:var(--cheese);color:var(--ink)}
-@media(max-width:520px){#scale li{font-size:13px}.sheet>.band{padding-block:32px}}
-@media(max-height:620px){#finish .in{gap:10px}#finish .band{padding-block:26px}#rank{font-size:44px}}
+.name{display:grid;gap:9px;justify-items:center;width:100%}.name[hidden]{display:none}.name div{display:flex;gap:10px;width:min(450px,100%)}.name .alt{flex:none}
+input{font:800 18px/1 Nunito,system-ui,sans-serif;color:var(--ink);background:var(--cream);border:0;border-radius:14px;min-height:50px;padding:0 16px;width:100%;-webkit-user-select:text;user-select:text}input::placeholder{color:#3a1d0c8c}.name .alt{min-height:50px}
+#place{font-size:18px}#place:empty{display:none}
+@media(max-width:520px){#scale li{font-size:13px}.sheet>.band{padding-block:30px}.sheet .in{gap:13px}#finish .acts .go{width:100%}}
+@media(max-height:660px){#finish .in{gap:9px}#finish .band{padding-block:24px}#rank{font-size:40px}}
+@media(max-height:470px){#scale,#record{display:none}#rank{font-size:30px}#finish .in{gap:7px}#finish .band{padding-block:20px}.sheet .go{min-height:46px;font-size:21px}.name input,.name .alt,.sheet .alt{min-height:42px}}
 </style>
-<section id="pause" class="sheet" role="dialog" aria-label="Paused"><div class="band"><div class="in"><h2>Paused</h2><div class="acts"><button id="resume" class="go">Keep rolling</button><button id="flags" class="alt">Back to the last flags</button><button id="over" class="alt">Start over</button></div></div></div></section>
-<section id="finish" class="sheet" role="dialog" aria-label="Finished"><div class="band"><div class="in"><h2 id="rank"></h2><p id="sum"></p><ul id="scale"></ul><p id="record"></p><div class="acts"><button id="replay" class="go">Ride again</button></div></div></div></section>
+<section id="pause" class="sheet" role="dialog" aria-label="Paused"><div class="band"><div class="in"><h2>Paused</h2><div class="acts"><button id="resume" class="go">Keep rolling</button><button id="flags" class="alt">Back to the last flags</button><button id="over" class="alt">Start over</button><button id="leave" class="alt">All courses</button></div></div></div></section>
+<section id="finish" class="sheet" role="dialog" aria-label="Finished"><div class="band"><div class="in"><h2 id="rank" tabindex="-1" style="outline:0"></h2><p id="sum"></p><ul id="scale"></ul><p id="record"></p>
+  <form id="nameForm" class="name" hidden><label for="name" id="nameWhy"></label><div><input id="name" name="nickname" maxlength="12" autocomplete="nickname" autocapitalize="words" spellcheck="false" placeholder="Your name"><button class="alt">Post my time</button></div></form>
+  <p id="place" role="status"></p>
+  <div class="acts"><button id="next" class="go">Next course</button><button id="replay" class="alt">Ride again</button><button id="topBtn2" class="alt">Leaderboard</button><button id="leave2" class="alt">All courses</button></div></div></div></section>
+
+<style>
+#board{z-index:6;background:#0b334d66}[data-board] #board{display:grid}[data-board] #title,[data-board] #finish,[data-board] #hud{visibility:hidden}#board .in{max-width:760px;gap:14px}#board h2{font-size:36px}
+#tabs{display:flex;gap:7px;justify-content:center;flex-wrap:wrap}#tabs button{display:flex;align-items:center;gap:7px;min-height:44px;padding:3px 13px 3px 5px;border-radius:13px;box-shadow:inset 0 0 0 2px #ffeec23d;font-size:14.5px;line-height:1.05}#tabs svg.ch{width:32px;height:32px}#tabs [aria-checked=true]{background:var(--cheese);color:var(--ink);box-shadow:none}
+#list{list-style:none;margin:0;padding:0;width:100%;min-height:248px;max-height:min(52vh,440px);overflow:auto;overscroll-behavior:contain;border-radius:14px;background:var(--deep);text-align:start}
+#list li{display:grid;grid-template-columns:2.2em minmax(0,1fr) auto 5.2em;gap:12px;align-items:baseline;padding:8px 18px 8px 12px;font-variant-numeric:tabular-nums}#list li+li{box-shadow:inset 0 2px 0 #ffeec21a}
+#list i{font:400 19px/1 var(--disp);text-align:end;color:var(--cheese)}#list b{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#list span{font-size:14px;opacity:.8;white-space:nowrap}#list time{font-size:18px;text-align:end}
+#list .you{background:var(--cheese);color:var(--ink);box-shadow:none}#list .you i{color:inherit}#list .you span{opacity:1}#list p{padding:98px 24px;text-align:center}
+#note{font-size:15px;min-height:1.45em}#rename{width:100%}
+@media(max-width:620px){#board h2{font-size:29px}#tabs{flex-wrap:nowrap;justify-content:start;overflow-x:auto;width:calc(100% + 36px);margin-inline:-18px;padding-inline:18px;scrollbar-width:none;touch-action:pan-x}#tabs button{flex:none}#list li{grid-template-columns:1.8em minmax(0,1fr) 4.8em}#list span{display:none}}
+@media(max-height:470px){#board h2{display:none}#board .band{padding-block:24px}#board .in{gap:9px}#list{min-height:0;max-height:150px}#board .go{min-height:46px;font-size:20px}}
+</style>
+<section id="board" class="sheet" role="dialog" aria-label="Leaderboard"><div class="band"><div class="in"><h2>Leaderboard</h2><div id="tabs" role="radiogroup" aria-label="Course"></div><ol id="list"></ol><p id="note"></p>
+  <form id="rename" class="name" hidden><label for="name2">New name</label><div><input id="name2" maxlength="12" autocomplete="nickname" autocapitalize="words" spellcheck="false"><button class="alt">Save</button></div></form>
+  <div class="acts"><button id="shut" class="go">Done</button><button id="who" class="alt" hidden>Change name</button></div></div></div></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js" onerror="document.getElementById('stage').textContent='The 3D library could not be loaded. Check your connection and reload.';document.getElementById('load').classList.add('bad')"></script>
 <script>

@@ -2,13 +2,17 @@
  *  RENDERER, LIGHT AND POST
  *  One sun, one sky function shared by the background, the haze and
  *  the reflections, soft contact shadows, then AO + bloom + grade.
+ *  The sky is a set of numbers (see THEMES) that every shader shares,
+ *  so a new level only has to change the numbers.
  * ------------------------------------------------------------------ */
-const SUN = new THREE.Vector3(-0.60, 0.62, 0.40).normalize();
 const CLOUD_Y = -17;                       // average top of the cloud sea
+const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+/* SUN is where the light comes from, LAMP is where the sun or moon is seen */
+const SKY = { SUN: { value: v3(0, 1, 0) }, LAMP: { value: v3(0, 1, 0) }, SUNCOL: { value: v3(1, 1, 1) }, SKYZ: { value: v3() }, SKYM: { value: v3() }, SKYH: { value: v3() }, SKYG: { value: v3() }, HAZE: { value: v3(1, 1, 1) }, CLO: { value: v3() }, CHI: { value: v3() }, CLIT: { value: v3() } };
+const SUN = SKY.SUN.value;
 
 const GLSL_COMMON = /* glsl */`
-const vec3 SUN = vec3(${SUN.x.toFixed(5)}, ${SUN.y.toFixed(5)}, ${SUN.z.toFixed(5)});
-const vec3 SUNCOL = vec3(1.0, 0.86, 0.66);
+uniform vec3 SUN, LAMP, SUNCOL, SKYZ, SKYM, SKYH, SKYG, HAZE;
 float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float h11(float p){ p = fract(p * .1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float h21(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -20,15 +24,15 @@ float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
              mix(mix(h31(i+vec3(0,0,1)), h31(i+vec3(1,0,1)), f.x), mix(h31(i+vec3(0,1,1)), h31(i+vec3(1,1,1)), f.x), f.y), f.z); }
 /* sky seen in direction d, without the sun disc */
 vec3 skyCol(vec3 d){
-  float h = max(d.y, 0.0), s = max(dot(d, SUN), 0.0);
-  vec3 c = mix(vec3(0.72,0.84,0.96), vec3(0.22,0.46,0.84), 1.0 - exp(-h * 4.4));
-  c = mix(c, vec3(0.07,0.20,0.54), 1.0 - exp(-h * 1.3));
-  c = mix(c, vec3(1.0,0.83,0.62), 0.62 * pow(s, 3.0) * exp(-h * 3.2));
+  float h = max(d.y, 0.0), s = max(dot(d, LAMP), 0.0);
+  vec3 c = mix(SKYH, SKYM, 1.0 - exp(-h * 4.4));
+  c = mix(c, SKYZ, 1.0 - exp(-h * 1.3));
+  c = mix(c, SKYG, 0.62 * pow(s, 3.0) * exp(-h * 3.2));
   c += SUNCOL * (0.16 * pow(s, 5.0) + 0.45 * pow(s, 60.0));
   return c;
 }
 /* what far things fade into */
-vec3 hazeCol(vec3 d){ return skyCol(normalize(vec3(d.x, 0.03, d.z))) * vec3(0.97,0.98,1.0); }
+vec3 hazeCol(vec3 d){ return skyCol(normalize(vec3(d.x, 0.03, d.z))) * HAZE; }
 `;
 
 /* -- replace three's shadow filter: blocker search + rotated disc = soft far, crisp near -- */
@@ -81,7 +85,7 @@ function sinkable(root) {
   root.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) {
     if (m.userData.sink || !m.isMeshStandardMaterial) continue; m.userData.sink = true;
     const prev = m.onBeforeCompile, key = m.customProgramCacheKey();
-    m.onBeforeCompile = (s, r) => { prev.call(m, s, r); s.uniforms.tCloud = uCloud.t; s.uniforms.cloudRes = uCloud.r; };
+    m.onBeforeCompile = (s, r) => { prev.call(m, s, r); s.uniforms.tCloud = uCloud.t; s.uniforms.cloudRes = uCloud.r; Object.assign(s.uniforms, SKY); };
     m.customProgramCacheKey = () => key;
   } });
 }
@@ -95,7 +99,7 @@ const FS = (() => {
   const vs = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }`;
   return {
     geo,
-    mat(fs, uniforms = {}, extra = {}) { return new THREE.ShaderMaterial(Object.assign({ vertexShader: vs, fragmentShader: GLSL_COMMON + fs, uniforms, depthTest: false, depthWrite: false, toneMapped: false }, extra)); },
+    mat(fs, uniforms = {}, extra = {}) { return new THREE.ShaderMaterial(Object.assign({ vertexShader: vs, fragmentShader: GLSL_COMMON + fs, uniforms: Object.assign(uniforms, SKY), depthTest: false, depthWrite: false, toneMapped: false }, extra)); },
     draw(renderer, mat, target) { mesh.material = mat; renderer.setRenderTarget(target); renderer.render(scene, cam); },
   };
 })();
@@ -113,7 +117,7 @@ function makeGfx(canvas, opt = {}) {
   scene.fog = new THREE.FogExp2(0xffffff, 0.0030);
   const camera = new THREE.PerspectiveCamera(55, 1, 0.12, 900);
 
-  const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.86, 0.66), 4.1);
+  const sun = new THREE.DirectionalLight(0xffffff, 4);
   sun.castShadow = true;
   const SH = 17, SFAR = 70;
   sun.shadow.mapSize.set(opt.shadow || 2048, opt.shadow || 2048);
@@ -133,16 +137,19 @@ function makeGfx(canvas, opt = {}) {
   }
 
   /* reflections and ambient from the same sky, clouds as a bright floor */
-  {
-    const s = new THREE.Scene();
-    s.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false,
-      vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-      fragmentShader: GLSL_COMMON + `varying vec3 d; void main(){ vec3 n = normalize(d); vec3 c = skyCol(n) + SUNCOL * 5.0 * smoothstep(0.985, 0.997, dot(n, SUN));
-        vec3 fl = mix(vec3(0.62,0.70,0.82), vec3(1.0,0.90,0.78), 0.5 + 0.5 * dot(normalize(vec3(n.x,0.001,n.z)), normalize(vec3(SUN.x,0.,SUN.z))));
-        c = mix(c, fl * 0.80, smoothstep(0.03, -0.10, n.y)); gl_FragColor = vec4(c, 1.); }` })));
-    const pm = new THREE.PMREMGenerator(renderer);
-    scene.environment = pm.fromScene(s, 0.02).texture;
-    pm.dispose();
+  const env = new THREE.Scene(), pm = new THREE.PMREMGenerator(renderer), FLOOR = { FLA: { value: v3() }, FLB: { value: v3() } }; let envMap = null;
+  env.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: Object.assign(FLOOR, SKY),
+    vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: GLSL_COMMON + `uniform vec3 FLA, FLB; varying vec3 d; void main(){ vec3 n = normalize(d); vec3 c = skyCol(n) + SUNCOL * 5.0 * smoothstep(0.985, 0.997, dot(n, SUN));
+      vec3 fl = mix(FLA, FLB, 0.5 + 0.5 * dot(normalize(vec3(n.x,0.001,n.z)), normalize(vec3(SUN.x,0.,SUN.z))));
+      c = mix(c, fl * 0.80, smoothstep(0.03, -0.10, n.y)); gl_FragColor = vec4(c, 1.); }` })));
+  /* change the time of day */
+  function setSky(t) {
+    SUN.set(...t.sun).normalize(); SKY.LAMP.value.set(...(t.lamp || t.sun)).normalize();
+    for (const [k, v] of [['SUNCOL', t.glare || t.light], ['SKYZ', t.zenith], ['SKYM', t.mid], ['SKYH', t.horizon], ['SKYG', t.glow], ['HAZE', t.haze || [0.97, 0.98, 1]], ['CLO', t.cloudLow], ['CHI', t.cloudHigh], ['CLIT', t.cloudLit]]) SKY[k].value.set(...v);
+    FLOOR.FLA.value.set(...(t.floorA || t.cloudHigh)); FLOOR.FLB.value.set(...(t.floorB || t.cloudLit));
+    sun.color.setRGB(...t.light); sun.intensity = t.power; scene.fog.density = t.fog || 0.0030; uFin.expo.value = t.expo || 1.02; uFin.sat.value = t.sat || 1.10; uFin.cool.value.set(...(t.shade || [0.96, 1.0, 1.07])); uFin.warm.value.set(...(t.shine || [1.03, 1.0, 0.95]));
+    const was = envMap; envMap = pm.fromScene(env, 0.02); scene.environment = envMap.texture; scene.environmentIntensity = 1; if (was) was.dispose();
   }
 
   /* ---------------- render targets ---------------- */
@@ -193,9 +200,9 @@ function makeGfx(canvas, opt = {}) {
     void main(){ vec3 c = g(vec2(0.)) * 4.; c += g(vec2(1.,1.)) + g(vec2(-1.,1.)) + g(vec2(1.,-1.)) + g(vec2(-1.,-1.)); gl_FragColor = vec4(c / 8., 1.); }`, { t: { value: null }, px: { value: new THREE.Vector2() }, first: { value: 0 } });
   const mUp = FS.mat(`uniform sampler2D t, b; uniform vec2 px; uniform float k; varying vec2 vUv;
     void main(){ vec3 c = vec3(0.); for (int i = 0; i < 8; i++) { float a = float(i) * .7853982; c += texture2D(t, vUv + vec2(cos(a), sin(a)) * px * 1.4).rgb; } gl_FragColor = vec4(texture2D(b, vUv).rgb + c / 8. * k, 1.); }`, { t: { value: null }, b: { value: null }, px: { value: new THREE.Vector2() }, k: { value: 0.8 } });
-  const uFin = { t: { value: null }, tA: { value: null }, tB: { value: null }, res: { value: new THREE.Vector2() }, ao: { value: 1 }, blur: { value: 0 }, time: { value: 0 }, fade: { value: 0 }, iris: { value: new THREE.Vector3(0.5, 0.5, 2) }, warm: { value: 0 } };
+  const uFin = { t: { value: null }, tA: { value: null }, tB: { value: null }, res: { value: new THREE.Vector2() }, ao: { value: 1 }, blur: { value: 0 }, time: { value: 0 }, fade: { value: 0 }, iris: { value: new THREE.Vector3(0.5, 0.5, 2) }, expo: { value: 1.02 }, sat: { value: 1.10 }, warm: { value: v3(1, 1, 1) }, cool: { value: v3(1, 1, 1) } };
   const mFin = FS.mat(`
-    uniform sampler2D t, tA, tB; uniform vec2 res; uniform float ao, blur, time, fade, warm; uniform vec3 iris; varying vec2 vUv;
+    uniform sampler2D t, tA, tB; uniform vec2 res; uniform float ao, blur, time, fade, expo, sat; uniform vec3 iris, warm, cool; varying vec2 vUv;
     /* Uchimura curve: straight middle, soft shoulder, keeps yellows yellow */
     vec3 tone(vec3 x){ const float P = 1., a = 1., m = .22, l = .4, c = 1.28, b = 0.; float l0 = ((P - m) * l) / a, S0 = m + l0, S1 = m + a * l0, C2 = (a * P) / (P - S1), CP = -C2 / P;
       vec3 w0 = 1. - smoothstep(vec3(0.), vec3(m), x), w2 = step(vec3(m + l0), x), w1 = 1. - w0 - w2;
@@ -206,11 +213,11 @@ function makeGfx(canvas, opt = {}) {
       float A = texture2D(tA, uv).x; float l = dot(c, vec3(.3,.6,.1));
       c *= mix(vec3(1.), pow(vec3(A), vec3(.86, 1., 1.06)), ao * (1. - .45 * smoothstep(.35, 1.2, l)));
       c += texture2D(tB, uv).rgb * 0.085;
-      c *= 1.02;
+      c *= expo;
       c = tone(max(c, 0.));
       float g = dot(c, vec3(.3,.59,.11));
-      c = mix(vec3(g), c, 1.10);
-      c = mix(c, c * vec3(1.03, 1.0, 0.95), smoothstep(.3, .9, g)); c = mix(c, c * vec3(.96, 1.0, 1.07), 1. - smoothstep(0., .4, g));
+      c = mix(vec3(g), c, sat);
+      c = mix(c, c * warm, smoothstep(.3, .9, g)); c = mix(c, c * cool, 1. - smoothstep(0., .4, g));
       vec2 q = uv - .5; c *= 1. - dot(q, q) * .42;
       c = pow(clamp(c, 0., 1.), vec3(1. / 2.2));
       /* the wipe is a hole in the cheese */
@@ -242,5 +249,5 @@ function makeGfx(canvas, opt = {}) {
     uFin.t.value = T.main.texture; uFin.tA.value = T.ao.texture; uFin.tB.value = src; uFin.ao.value = q.ao ? 1 : 0; uFin.res.value.set(W, H);
     FS.draw(renderer, mFin, null);
   }
-  return { renderer, scene, camera, sun, aimSun, size, render, uFin, T, get W() { return W; }, get H() { return H; } };
+  return { renderer, scene, camera, sun, aimSun, setSky, size, render, uFin, T, get W() { return W; }, get H() { return H; } };
 }

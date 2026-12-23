@@ -2,8 +2,6 @@
  *  THE CHEESE - a golden wheel with real holes and a paper band.
  *  Axle along X, so rolling is a rotation about X.
  * ------------------------------------------------------------------ */
-const CHEESE = { rind: lin('#e58a18'), face: lin('#f5ab25'), deep: lin('#e58a22'), pale: lin('#ffcf62') };
-
 function wheelGeometry(cell = 0.0125) {
   const R = Phys.R - 0.004, HW = 0.205, ED = 0.075, rnd = makeRng(77), holes = [];
   for (const side of [-1, 1]) {
@@ -26,22 +24,23 @@ function wheelGeometry(cell = 0.0125) {
     return d;
   };
   return sdfMesh(sdf, [-0.24, -0.64, -0.64], [0.24, 0.64, 0.64], cell, (x, y, z) => {
-    const r = Math.hypot(y, z), dep = clamp(-body(x, y, z) / 0.05, 0, 1), rim = sstep(0.42, 0.60, r) * (1 - 0.5 * sstep(0.19, 0.205, Math.abs(x)) * (1 - sstep(0.5, 0.56, r)));
-    const n = noise3(x * 6 + 9, y * 6, z * 6), m = noise3(x * 22, y * 22 + 3, z * 22);
-    let c = mixc(CHEESE.face, CHEESE.rind, clamp(rim * 0.9 + (n - 0.5) * 0.5, 0, 1));
+    const r = Math.hypot(y, z), dep = clamp(-body(x, y, z) / 0.05, 0, 1), n = noise3(x * 6 + 9, y * 6, z * 6), m = noise3(x * 22, y * 22 + 3, z * 22);
+    if (CHEESE.coat) { let c = mixc(CHEESE.rind, CHEESE.pale, CHEESE.name === 'brie' ? clamp((m - 0.45) * 1.4, 0, 0.8) : clamp((m - 0.7) * 0.4, 0, 0.1)); c = c.map(v => v * (0.90 + n * 0.2)); return mixc(c, mixc(CHEESE.face, CHEESE.deep, dep), sstep(0.10, 0.30, dep)); }     // skin all over, cheese in the holes
+    const side = sstep(0.19, 0.205, Math.abs(x)) * (1 - sstep(0.5, 0.56, r)), rim = sstep(0.42, 0.60, r) * (1 - 0.5 * side);
+    let c = mixc(CHEESE.face, CHEESE.rind, clamp(rim * 0.9 + (n - 0.5) * (CHEESE.vein ? 0.2 : 0.5), 0, 1));
     c = mixc(c, CHEESE.pale, clamp((m - 0.62) * 1.6, 0, 0.45) * (1 - dep));
-    return mixc(c, CHEESE.deep, dep * 0.85);
+    return veined(mixc(c, CHEESE.deep, dep * 0.85), x, y, z, 1.6, 0.35 + 0.65 * (1 - rim));
   });
 }
 
-function bandTexture() {
+function bandTexture(text) {
   return canvasTex(4096, 256, (g, w, h) => {
     g.fillStyle = '#12486a'; g.fillRect(0, 0, w, h);
     const rnd = makeRng(5); g.globalAlpha = 0.05; for (let i = 0; i < 2600; i++) { g.fillStyle = rnd() < 0.5 ? '#fff' : '#000'; g.fillRect(rnd() * w, rnd() * h, 2 + rnd() * 26, 1 + rnd() * 2); } g.globalAlpha = 1;
     g.fillStyle = '#ffeec2'; g.fillRect(0, 15, w, 7); g.fillRect(0, h - 22, w, 7);
     g.fillStyle = '#d3242e'; g.fillRect(0, 0, w, 11); g.fillRect(0, h - 11, w, 11);
     g.textBaseline = 'middle'; g.textAlign = 'center';
-    const words = ['MIND THE RIND', 'EXTRA MATURE'];
+    const words = ['MIND THE RIND', text];
     for (let i = 0; i < 4; i++) {
       const x = w * (i + 0.5) / 4;
       g.fillStyle = '#ffeec2'; g.font = '150px Caprasimo, "Cooper Black", Georgia, serif';
@@ -85,12 +84,15 @@ function makeWheelMesh() {
     if (i < seg) for (let k = 0; k < 3; k++) { const o = i * 4 + k; ix.push(o, o + 4, o + 1, o + 1, o + 4, o + 5); }
   }
   const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); bg.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); bg.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); bg.setIndex(ix);
-  const band = new THREE.Mesh(bg, new THREE.MeshPhysicalMaterial({ map: bandTexture(), roughness: 0.62, clearcoat: 0.18, clearcoatRoughness: 0.5, side: THREE.DoubleSide })); band.receiveShadow = true; spin.add(band);
+  const band = new THREE.Mesh(bg, new THREE.MeshPhysicalMaterial({ map: bandTexture(RINDS.cheddar.words), roughness: 0.62, clearcoat: 0.18, clearcoatRoughness: 0.5, side: THREE.DoubleSide })); band.receiveShadow = true; spin.add(band);
   const st = sealTexture();
   for (const s of [-1, 1]) {
     const m = new THREE.Mesh(new THREE.CircleGeometry(0.148, 48), new THREE.MeshPhysicalMaterial({ map: st, roughness: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.35, polygonOffset: true, polygonOffsetFactor: -2 }));
     m.position.x = s * 0.2085; m.rotation.y = s * Math.PI / 2; m.receiveShadow = true; spin.add(m);
   }
   grp.userData.spin = spin;
+  /* the same wheel, another cheese */
+  let now = 'cheddar';
+  grp.userData.dress = name => { if (name === now) return; now = name; const r = RINDS[name]; repaint(body.geometry); mat.roughness = r.rough; mat.clearcoat = r.coatk; tune(mat, { leakCol: r.leakCol, amb: r.amb, bump: r.coat && name !== 'brie' ? 0.07 : 0.16, leak: name === 'edam' ? 0.35 : 0.85 }); const old = band.material.map; band.material.map = bandTexture(r.words); old.dispose(); };
   return grp;
 }
