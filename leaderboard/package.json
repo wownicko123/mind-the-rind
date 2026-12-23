@@ -1,0 +1,7 @@
+{
+  "name": "mind-the-rind-leaderboard",
+  "private": true,
+  "type": "module",
+  "scripts": { "pack": "node pack.mjs", "test": "node test.mjs" },
+  "devDependencies": { "@netlify/blobs": "^10.0.0", "esbuild": "^0.25.0" }
+}
