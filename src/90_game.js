@@ -136,7 +136,7 @@ async function boot(saved) {
   /* compile and draw everything once out of sight, so nothing stutters when it first appears */
   async function warm() {
     try { if (g.renderer.compileAsync) await Promise.race([g.renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 9000))]); } catch (e) {}
-    const cull = [], hid = []; scene.traverse(o => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; cull.push(o); } if (!o.visible) { o.visible = true; hid.push(o); } }); const z = g.uFin.iris.value.z; g.uFin.iris.value.z = -0.2;
+    const cull = [], hid = []; scene.traverse(o => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; cull.push(o); } if (!o.visible && !o.isLight) { o.visible = true; hid.push(o); } }); const z = g.uFin.iris.value.z; g.uFin.iris.value.z = -0.2;
     g.render(q, lib.clouds); cull.forEach(o => { o.frustumCulled = true; }); hid.forEach(o => { o.visible = false; }); g.uFin.iris.value.z = z; await breathe();
   }
   /* close the hole, change course, open again */
@@ -341,7 +341,7 @@ async function boot(saved) {
   await load(Math.max(0, lastLv), old && old.seed || 0, !!(old && old.seed)); bar(0.96, 'Ready'); await breathe();
   if (old) { G.cp = clamp(old.cp | 0, 0, C.parts.length - 1); G.time = +old.time || 0; G.falls = old.falls | 0; (old.got || []).forEach(i => { if (C.crumbs[i]) C.crumbs[i].got = true; }); G.crumbs = C.crumbs.filter(c => c.got).length; C.gates.forEach(a => { a.on = a.i <= G.cp; }); place(G.cp, 0); $('play').textContent = 'Keep rolling'; hud(true); }
   const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({ v: 2, level: LEVELS[G.level].id, seed: G.seed, playing: G.mode !== 'title' && G.mode !== 'finish', cp: G.cp, time: G.time, falls: G.falls, got: C.crumbs.filter(c => c.got).map(c => c.id) }));
-  bar(1); show('title'); document.body.classList.add('ready'); board.flush();
+  bar(1); show('title'); cam.lift = undefined; for (let i = 0; i < 90; i++) pictures(1 / 60); g.render(q, lib.clouds); document.body.classList.add('ready'); board.flush();
   /* handle for poking at the game from the console */
   window.rind = { Phys, G, w, g, q, cam, inp, tick, pictures, start, place, finish, load, travel, lib, mouse, fx, snd, board, resize, makeBot, get C() { return C; }, get world() { return world; }, step(dt, n = 1) { for (let i = 0; i < n; i++) { tick(dt); pictures(dt); } }, draw() { g.render(q, lib.clouds); } };
   if (!window.__manual) requestAnimationFrame(frame);

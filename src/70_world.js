@@ -305,15 +305,15 @@ function makeLibrary(g, q, tick = () => {}) {
   /* a few real lamps that hurry to wherever the nearest lantern is */
   L.lamps = Array.from({ length: q.lamps || 3 }, () => { const p = new THREE.PointLight(0xffa040, 0, 10, 1.7); g.scene.add(p); return { p, src: null, k: 0 }; });
   L.light = (list, at, dt, t) => {
-    const near = list.map(s => [s, Math.hypot(s.x - at[0], (s.y - at[1]) * 0.7, s.z - at[2]) - (s.big || 0)]).filter(e => e[1] < 26).sort((a, b) => a[1] - b[1]).slice(0, L.lamps.length).map(e => e[0]);
-    for (const l of L.lamps) { if (l.src && !near.includes(l.src)) { l.k -= dt * 5; if (l.k <= 0) { l.k = 0; l.src = null; } } else if (l.src) l.k = Math.min(1, l.k + dt * 5); }
-    for (const s of near) if (!L.lamps.some(l => l.src === s)) { const f = L.lamps.find(l => !l.src); if (f) { f.src = s; f.k = 0; f.p.color.setRGB(...s.col); f.p.distance = s.far; } }
-    for (const l of L.lamps) { if (!l.src) { l.p.intensity = 0; continue; } const s = l.src; l.p.position.set(s.x, s.y, s.z); l.p.intensity = s.power * l.k * (1 + (s.flick || 0) * (Math.sin(t * 9 + s.x) * 0.5 + Math.sin(t * 23 + s.z) * 0.3)); }
+    const lamps = L.lamps.filter(l => l.p.visible), near = list.map(s => [s, Math.hypot(s.x - at[0], (s.y - at[1]) * 0.7, s.z - at[2]) - (s.big || 0)]).filter(e => e[1] < 26).sort((a, b) => a[1] - b[1]).slice(0, lamps.length).map(e => e[0]);
+    for (const l of lamps) { if (l.src && !near.includes(l.src)) { l.k -= dt * 5; if (l.k <= 0) { l.k = 0; l.src = null; } } else if (l.src) l.k = Math.min(1, l.k + dt * 5); }
+    for (const s of near) if (!lamps.some(l => l.src === s)) { const f = lamps.find(l => !l.src); if (f) { f.src = s; f.k = 0; f.p.color.setRGB(...s.col); f.p.distance = s.far; } }
+    for (const l of lamps) { if (!l.src) { l.p.intensity = 0; continue; } const s = l.src; l.p.position.set(s.x, s.y, s.z); l.p.intensity = s.power * l.k * (1 + (s.flick || 0) * (Math.sin(t * 9 + s.x) * 0.5 + Math.sin(t * 23 + s.z) * 0.3)); }
   };
   L.dark = () => { for (const l of L.lamps) { l.src = null; l.k = 0; l.p.intensity = 0; } };
   /* put on the clothes of a level */
   L.dress = (sky, cheese) => {
-    const t = THEMES[sky], r = RINDS[cheese]; g.setSky(t); L.clouds.theme(t); L.snow.value = t.snow || 0;
+    const t = THEMES[sky], r = RINDS[cheese]; L.lamps.forEach((l, i) => { l.p.visible = !i || !!t.lanterns; }); g.setSky(t); L.clouds.theme(t); L.snow.value = t.snow || 0;
     if (cheese !== CHEESE.name || !L.dressed) { setCheese(cheese); if (L.dressed || cheese !== 'cheddar') for (const o of L.cheesy) repaint(o); L.dressed = true; }
     tune(L.mat('cheese'), { leakCol: r.leakCol, amb: r.amb, thru: r.coat ? 0.08 : 0.15 }); L.mat('cheese').clearcoat = r.coatk * 0.6; L.mat('cheese').roughness = 0.4 + r.rough * 0.25; tune(L.mat('hill'), cheese === 'cheddar' ? { leakCol: [1.15, 0.78, 0.26], amb: [1.26, 1.0, 0.66] } : { leakCol: r.leakCol, amb: r.amb });
     for (let i = 0; i < 5; i++) { L.balloon(i).emissiveIntensity = t.lanterns ? 0.75 : 0; L.balloonFar(i).emissiveIntensity = t.lanterns ? 0.9 : 0; }
