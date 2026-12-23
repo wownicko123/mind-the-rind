@@ -1,0 +1,263 @@
+/* ------------------------------------------------------------------ *
+ *  THE GAME - input, camera, states, HUD
+ * ------------------------------------------------------------------ */
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { const v = JSON.parse(localStorage.getItem('rind.' + k)); return v === null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('rind.' + k, JSON.stringify(v)); } catch (e) {} } };
+const TIERS = [
+  { px: 0.62e6, msaa: 2, cloud: 0.34, ao: false, shells: 7, shadow: 1024, wood: 1024, steps: 28 },
+  { px: 1.25e6, msaa: 4, cloud: 0.42, ao: true, shells: 10, shadow: 2048, wood: 1024, steps: 36 },
+  { px: 2.40e6, msaa: 4, cloud: 0.50, ao: true, shells: 14, shadow: 2048, wood: 2048, steps: 44 }];
+const RATINGS = [[0, 'Mild'], [24, 'Medium'], [46, 'Mature'], [66, 'Extra mature'], [84, 'Vintage']];
+const clock = t => { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
+const angDiff = (a, b) => { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+
+async function boot(saved) {
+  const canvas = $('view'), calm = matchMedia('(prefers-reduced-motion: reduce)').matches, coarse = matchMedia('(pointer: coarse)').matches;
+  const bar = (k, label) => { $('bar').style.width = Math.round(k * 100) + '%'; if (label) $('stage').textContent = label; };
+  const breathe = () => new Promise(r => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 60); });
+  const stop = msg => { $('stage').textContent = msg; $('load').classList.add('bad'); };
+  bar(0.06, 'Setting the table');
+  try { await Promise.race([Promise.all([document.fonts.load('60px Caprasimo'), document.fonts.load('700 16px Nunito')]), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
+  const probe = document.createElement('canvas').getContext('webgl2');
+  if (!probe) return stop('This game needs 3D graphics (WebGL 2), and this browser has it switched off.');
+  let tier = coarse ? 1 : 2;
+  { const x = probe.getExtension('WEBGL_debug_renderer_info'), n = x ? probe.getParameter(x.UNMASKED_RENDERER_WEBGL) : ''; if (/swiftshader|llvmpipe|basic render|softpipe/i.test(n)) tier = 0; else if (/intel.*(hd|uhd) graphics|mali-[gt]?[1-6]\d\b|adreno.*[3-5]\d\d/i.test(n)) tier = Math.min(tier, 1); const l = probe.getExtension('WEBGL_lose_context'); l && l.loseContext(); }
+  const forced = +(new URLSearchParams(location.search).get('q') || -1); if (forced >= 0) tier = Math.min(2, forced);
+  const q = Object.assign({}, TIERS[tier]);
+
+  bar(0.14, 'Setting the table'); await breathe();
+  const g = makeGfx(canvas, { shadow: q.shadow, keep: !!window.__keep }), { scene, camera } = g;
+  bar(0.26, 'Maturing the cheese'); await breathe();
+  const wheel = makeWheelMesh(); scene.add(wheel);
+  bar(0.42, 'Waking the mouse'); await breathe();
+  const mouse = makeMouse(q.shells); scene.add(mouse.root, mouse.loose);
+  bar(0.56, 'Nailing down the planks'); await breathe();
+  const C = buildCourse(Phys), world = makeWorld(g, C, q); world.clouds.U.steps.value = q.steps;
+  bar(0.80, 'Fluffing the clouds'); await breathe();
+  const fx = makeFx(scene), snd = makeAudio();
+  sinkable(scene);
+
+  /* ---------------- state ---------------- */
+  const w = Phys.makeWheel(), inp = { thr: 0, steer: 0, jump: false, jumpHit: false };
+  const G = { mode: 'title', cp: 0, time: 0, moving: false, crumbs: 0, falls: 0, t: 0, fallT: 0, wipe: 0, wipeDir: 0, wipeDone: null, endT: 0, lastY: 0, tickD: 0, used: {}, best: store.get('best', null), hold: 0, toastT: 0 };
+  const total = C.crumbs.length;
+  const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+  const cam = { p: V(), yaw: 0, fy: 0, fx: 0, fz: 0, fov: 55, shake: 0, blend: 1, from: V(), fromT: V(), look: V(), ox: 0, oy: 0, tilt: 0, vy: 0 };
+
+  function place(i, drop = 0.9) {
+    const a = C.gates[i], f = [-Math.sin(a.yaw), -Math.cos(a.yaw)], k = i ? 0.9 : 1.7;
+    w.p = [a.x + f[0] * k, a.y + Phys.R + drop, a.z + f[1] * k]; w.v = [0, 0, 0]; w.yaw = a.yaw; w.lean = w.leanV = w.spin = w.accel = w.speed = 0; w.noControl = 0; w.grounded = false; w.air = 0.2; w.coyote = 0; w.buffer = 0; w.jumping = false; w.ev.length = 0;
+    C.reset(); G.lastY = a.y; G.fallT = 0; cam.yaw = w.yaw; cam.fx = w.p[0]; cam.fz = w.p[2]; cam.fy = a.y + Phys.R; cam.ox = cam.oy = 0; cam.vy = 0; fx.clear();
+  }
+  function fresh() { G.cp = 0; G.time = 0; G.crumbs = 0; G.falls = 0; G.moving = false; C.crumbs.forEach(c => { c.got = false; }); C.gates.forEach(a => { a.on = a.i === 0; }); hud(true); }
+  /* the round wipe: close over the mouse, change something, open again */
+  function wipe(fn, now) { if (G.wipeDir && !now) return; if (!G.wipeDir) G.wipe = 1; G.wipeDir = -1; G.wipeDone = fn; }
+
+  /* ---------------- HUD ---------------- */
+  const el = { time: $('time'), crumbs: $('crumbs'), toast: $('toast'), tn: $('toastName'), tt: $('toastTip'), track: $('track') };
+  $('track').innerHTML = C.parts.map((p, i) => `<i data-i="${i}"></i>`).join('');
+  let shown = {};
+  function hud(force) {
+    const a = clock(G.time), b = G.crumbs + '/' + total; if (force || shown.a !== a) el.time.textContent = shown.a = a; if (force || shown.b !== b) el.crumbs.textContent = shown.b = b;
+    if (force || shown.c !== G.cp) { shown.c = G.cp; [...el.track.children].forEach((x, i) => { x.className = i < G.cp ? 'done' : i === G.cp ? 'now' : ''; }); }
+  }
+  function toast(i) { el.tn.textContent = C.parts[i].name; el.tt.textContent = C.parts[i].tip; el.toast.classList.toggle('on', i > 0 || document.body.classList.contains('touch')); G.toastT = 4; }
+  const show = m => { document.body.dataset.mode = m; };
+
+  /* ---------------- input ---------------- */
+  const K = {}, MAP = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', Space: 'j' };
+  let stick = null, tx = 0, ty = 0, tj = false, padJ = false, padStart = false;
+  const hop = () => { inp.jumpHit = true; G.used.j = true; };
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return; const a = MAP[e.code];
+    if (a) { if (G.mode === 'play' || G.mode === 'title') e.preventDefault(); if (!e.repeat) { if (a === 'j' && G.mode === 'play') hop(); K[a] = true; if (a !== 'j') G.used[a === 'l' || a === 'r' ? 's' : a] = true; } if (G.mode === 'title' && (a === 'j') && document.activeElement !== $('play')) start(); return; }
+    if (e.repeat) return;
+    if (e.code === 'Enter' && G.mode === 'title' && document.activeElement === document.body) start();
+    if (e.code === 'KeyR' && G.mode === 'play') again();
+    if ((e.code === 'KeyP' || e.code === 'Escape') && (G.mode === 'play' || G.mode === 'pause')) pause(G.mode === 'play');
+    if (e.code === 'KeyM') sound(!snd.on); if (e.code === 'KeyN') music(!snd.music);
+  });
+  addEventListener('keyup', e => { const a = MAP[e.code]; if (a) K[a] = false; });
+  const letGo = () => { for (const k in K) K[k] = false; stick = null; tx = ty = 0; tj = false; $('knob').style.transform = ''; $('stick').classList.remove('on'); $('hop').classList.remove('on'); };
+  addEventListener('blur', () => { letGo(); if (G.mode === 'play' && G.moving && !window.__keep) pause(true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { letGo(); if (G.mode === 'play' && !window.__keep) pause(true); snd.sleep(); } else snd.wake(); });
+  /* drag to look around; on a touch screen the left half is a stick */
+  let drag = null;
+  canvas.addEventListener('pointerdown', e => {
+    try { canvas.setPointerCapture(e.pointerId); } catch (x) {} window.focus && window.focus();
+    if (G.mode !== 'play') return;
+    if (e.pointerType === 'touch') { document.body.classList.add('touch'); if (e.clientX < innerWidth * 0.6 && !stick) { stick = { id: e.pointerId, x: e.clientX, y: e.clientY }; const s = $('stick'); s.style.left = e.clientX + 'px'; s.style.top = e.clientY + 'px'; s.classList.add('on'); return; } }
+    if (!drag) drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (stick && e.pointerId === stick.id) { let dx = e.clientX - stick.x, dy = e.clientY - stick.y; const l = Math.hypot(dx, dy), m = 56; if (l > m) { dx *= m / l; dy *= m / l; } $('knob').style.transform = `translate(${dx}px,${dy}px)`; const dead = v => Math.abs(v) < 0.14 ? 0 : (v - Math.sign(v) * 0.14) / 0.86; tx = clamp(dead(dx / m) * 1.15, -1, 1); ty = clamp(dead(-dy / m) * 1.35, -1, 1); if (ty) G.used.f = true; if (tx) G.used.s = true; }
+    else if (drag && e.pointerId === drag.id) { cam.ox = clamp(cam.ox - (e.clientX - drag.x) * 0.006, -2.6, 2.6); cam.oy = clamp(cam.oy + (e.clientY - drag.y) * 0.004, -0.5, 0.9); drag.x = e.clientX; drag.y = e.clientY; cam.hold = 0.9; }
+  });
+  const up = e => { if (stick && e.pointerId === stick.id) { stick = null; tx = ty = 0; $('stick').classList.remove('on'); $('knob').style.transform = ''; } if (drag && e.pointerId === drag.id) drag = null; };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  $('hop').addEventListener('pointerdown', e => { e.preventDefault(); try { $('hop').setPointerCapture(e.pointerId); } catch (x) {} tj = true; $('hop').classList.add('on'); if (G.mode === 'play') hop(); });
+  for (const n of ['pointerup', 'pointercancel']) $('hop').addEventListener(n, () => { tj = false; $('hop').classList.remove('on'); });
+  addEventListener('contextmenu', e => { if (e.target === canvas || e.target === $('hop')) e.preventDefault(); });
+  if (coarse) document.body.classList.add('touch');
+  function readInput(dt) {
+    let t = (K.f ? 1 : 0) - (K.b ? 1 : 0), s = (K.r ? 1 : 0) - (K.l ? 1 : 0), j = !!K.j || tj; if (tx || ty) { s = tx; t = ty; }
+    const pads = navigator.getGamepads ? navigator.getGamepads() : []; for (const p of pads) if (p && p.connected && p.axes.length > 1) { const dz = v => Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82; const a = dz(p.axes[0]), b = dz(-p.axes[1]) + (p.buttons[7] ? p.buttons[7].value : 0) - (p.buttons[6] ? p.buttons[6].value : 0); if (a) s = a; if (b) t = clamp(b, -1, 1); const jb = p.buttons[0] && p.buttons[0].pressed; if (jb && !padJ) { if (G.mode === 'play') hop(); else if (G.mode === 'title') start(); } padJ = jb; if (jb) j = true; const sb = p.buttons[9] && p.buttons[9].pressed; if (sb && !padStart && (G.mode === 'play' || G.mode === 'pause')) pause(G.mode === 'play'); padStart = sb; break; }
+    inp.thr = t; inp.steer += (s - inp.steer) * (1 - Math.exp(-dt * (s ? 13 : 18))); if (Math.abs(inp.steer) < 0.01) inp.steer = 0; inp.jump = j;
+  }
+
+  /* ---------------- flow ---------------- */
+  function start() {
+    if (G.mode !== 'title') return; snd.init(); snd.click(); G.mode = 'play'; show('play'); cam.blend = 0; cam.from.copy(camera.position); cam.fromT.copy(cam.look); toast(G.cp); hud(true); document.activeElement && document.activeElement.blur(); mouse.land(5);
+  }
+  function pause(v) { if (v && G.mode === 'play') { G.mode = 'pause'; show('pause'); snd.hush(); letGo(); $('resume').focus({ preventScroll: true }); } else if (!v && G.mode === 'pause') { G.mode = 'play'; show('play'); last = 0; document.activeElement && document.activeElement.blur(); } }
+  function again() { if (G.mode !== 'play' || G.wipeDir) return; wipe(() => { place(G.cp); snd.spawn(); }); }
+  function restart() { wipe(() => { fresh(); place(0); G.mode = 'play'; show('play'); toast(0); snd.spawn(); last = 0; }, true); if (G.mode === 'pause') { G.mode = 'play'; show('play'); } document.activeElement && document.activeElement.blur(); }
+  const sound = v => { snd.on = v; store.set('sound', v); $('bSound').setAttribute('aria-pressed', v); }, music = v => { snd.music = v; store.set('music', v); $('bMusic').setAttribute('aria-pressed', v); };
+  $('play').onclick = start; $('resume').onclick = () => pause(false); $('flags').onclick = () => { pause(false); again(); }; $('over').onclick = restart; $('replay').onclick = restart; $('bPause').onclick = () => pause(G.mode === 'play'); $('bSound').onclick = () => { snd.init(); sound(!snd.on); $('bSound').blur(); }; $('bMusic').onclick = () => { snd.init(); music(!snd.music); $('bMusic').blur(); };
+  sound(store.get('sound', true)); music(store.get('music', true));
+  const showBest = () => { $('best').textContent = G.best ? `Best ride ${clock(G.best.t)}, ${G.best.r.toLowerCase()}` : ''; }; showBest();
+
+  function finish() {
+    G.mode = 'finish'; G.endT = 0; snd.win(); snd.hush();
+    const pct = G.crumbs / total, score = pct * 42 + 58 * clamp((330 - G.time) / (330 - 118), 0, 1); let r = 0; RATINGS.forEach((x, i) => { if (score >= x[0]) r = i; });
+    G.rank = r; $('rank').textContent = RATINGS[r][1]; $('sum').textContent = `${clock(G.time)} on the clock, ${G.crumbs} of ${total} crumbs, ${G.falls === 0 ? 'no tumbles' : G.falls === 1 ? 'one tumble' : G.falls + ' tumbles'}.`;
+    $('scale').innerHTML = RATINGS.map((x, i) => `<li class="${i === r ? 'me' : ''}">${x[1]}</li>`).join('');
+    const better = !G.best || G.time < G.best.t; $('record').textContent = better ? (G.best ? `New best, ${clock(G.best.t - G.time)} faster than before.` : 'First ride on the board. That is the time to beat.') : `Your best is ${clock(G.best.t)}.`;
+    if (better) { G.best = { t: G.time, r: RATINGS[r][1], c: G.crumbs }; store.set('best', G.best); showBest(); }
+  }
+
+  /* ---------------- one tick ---------------- */
+  const ndc = V(), tmp = V(), tgt = V(), mood = {}, lookAt = V();
+  function events() {
+    for (const e of w.ev) {
+      const p = w.p, y = p[1] - Phys.R;
+      if (e.k === 'jump') { snd.jump(); fx.land(p[0], y, p[2], 2.5, w.v[0], w.v[2]); }
+      else if (e.k === 'land') { snd.land(e.f); mouse.land(e.f); fx.land(p[0], y, p[2], e.f, w.v[0], w.v[2]); if (!calm) cam.shake = Math.max(cam.shake, clamp((e.f - 5) / 16, 0, 0.5)); }
+      else if (e.k === 'bump') { snd.bump(e.f); mouse.land(e.f * 0.8); if (e.f > 3) fx.bump(p[0], p[1], p[2], w.v[0] * 0.2, w.v[2] * 0.2); if (!calm) cam.shake = Math.max(cam.shake, clamp(e.f / 22, 0, 0.4)); }
+      else if (e.k === 'crack') snd.crack();
+      else if (e.k === 'crumble') { snd.crumble(); fx.cracker(e.it.x, e.it.y, e.it.z); }
+      else if (e.k === 'snap') { snd.snap(e.it.big); mouse.land(12); fx.bump(p[0], y, p[2], w.v[0] * 0.2, w.v[2] * 0.2); if (!calm) cam.shake = 0.5; if (e.it.big) fx.party(e.it.x, e.it.y, e.it.z, 40, 9, 5); }
+      else if (e.k === 'thud') snd.thud();
+    }
+    w.ev.length = 0;
+  }
+  function tick(dt) {
+    G.t += dt;
+    readInput(dt); if (window.__bot && G.mode === 'play') window.__bot(w, inp, dt, C, G);
+    const live = G.mode === 'play' || G.mode === 'finish' || G.mode === 'title';
+    if (G.mode === 'title') { inp.thr = inp.steer = 0; inp.jump = inp.jumpHit = false; }
+    if (G.mode === 'finish') { // roll to a halt right in front of the mouse hole
+      inp.thr = inp.steer = 0; inp.jump = inp.jumpHit = false; G.endT += dt; const e = C.end.goal, b = [Math.sin(e.yaw), Math.cos(e.yaw)], k = 1 - Math.exp(-dt * 7), gx = (e.x + b[0] * 1.25 - w.p[0]) * 2.6, gz = (e.z + b[1] * 1.25 - w.p[2]) * 2.6;
+      w.v[0] += (gx - w.v[0]) * k; w.v[2] += (gz - w.v[2]) * k; w.spin += ((-gx * b[0] - gz * b[1]) / Phys.R - w.spin) * k; w.yaw += angDiff(e.yaw, w.yaw) * k; }
+    if (G.wipeDir < 0) { inp.thr = 0; inp.jumpHit = false; }
+    if (G.mode === 'play' && !G.moving && (inp.thr || inp.steer || inp.jumpHit)) G.moving = true;
+    if (G.mode === 'play' && G.moving) G.time += dt;
+    if (live) {
+      const n = Math.max(1, Math.ceil(dt * 240 - 0.01)), h = dt / n; const g0 = w.ground;
+      for (let i = 0; i < n; i++) { Phys.step(w, inp, h, C.solids); C.update(h, w, w.ev); }
+      /* plank joints and slats clack past */
+      if (w.grounded) { G.tickD += Math.abs(w.speed) * dt; if (w.ground && g0 && w.ground !== g0 && Math.abs(w.speed) > 1) { snd.tick(2.2); G.tickD = 0; } else if (G.tickD > 1.5) { G.tickD = Math.random() * 0.4; snd.tick(clamp(Math.abs(w.speed) / 8, 0.2, 1)); }
+        G.lastY = w.p[1] - Phys.R; if (w.slip > 3.2 && Math.random() < dt * 40) fx.skid(w.p[0], w.p[1] - Phys.R, w.p[2], w.v[0], w.v[2]); }
+      events();
+    }
+    if (G.mode === 'play') {
+      for (const c of C.crumbs) if (!c.got) { let x = c.x, y = c.y, z = c.z; if (c.ride) { x += c.ride.d[0] * c.ride.off; y += c.ride.d[1] * c.ride.off; z += c.ride.d[2] * c.ride.off; } const dx = x - w.p[0], dy = y - w.p[1] - 0.35, dz = z - w.p[2]; if (dx * dx + dz * dz < 0.85 && Math.abs(dy) < 1.45) { c.got = true; G.crumbs++; snd.crumb(); fx.munch(x, y, z); el.crumbs.parentNode.classList.remove('pop'); void el.crumbs.parentNode.offsetWidth; el.crumbs.parentNode.classList.add('pop'); } }
+      for (const a of C.gates) if (!a.on && a.i > G.cp && Math.abs(w.p[1] - a.y) < 2.6) { const f = [-Math.sin(a.yaw), -Math.cos(a.yaw)], dx = w.p[0] - a.x, dz = w.p[2] - a.z, along = dx * f[0] + dz * f[1], side = dx * f[1] * -1 + dz * f[0]; if (Math.abs(along) < 1.2 && Math.abs(side) < a.w / 2) { for (const b of C.gates) if (b.i <= a.i) b.on = true; G.cp = a.i; snd.gate(); toast(a.i); const r = [Math.cos(a.yaw), -Math.sin(a.yaw)]; for (const e of [-1, 1]) fx.party(a.x + r[0] * e * (a.w / 2 - 0.3), a.y + 1.6, a.z + r[1] * e * (a.w / 2 - 0.3), 22, 5, 2.4); } }
+      const e = C.end.goal, f = [-Math.sin(e.yaw), -Math.cos(e.yaw)], dx = w.p[0] - e.x, dz = w.p[2] - e.z, al = dx * f[0] + dz * f[1], sd = dx * -f[1] + dz * f[0]; if (al > -3.4 && al < 3 && Math.abs(sd) < 1.7 && w.grounded && Math.abs(w.p[1] - e.y) < 2.5 && !G.wipeDir) finish();
+      /* falling */
+      const below = w.p[1] - Phys.R - G.lastY; if (!w.grounded && w.v[1] < -5 && below < -1.5) { if (!G.fallT && !G.wipeDir) { if (!groundBelow(C.solids, w.p[0], w.p[1], w.p[2])) { G.fallT = 0.001; snd.fall(); } } } else if (w.grounded) G.fallT = 0;
+      if (G.fallT) G.fallT += dt;
+      if (w.p[1] < C.parts[G.cp].kill && !G.wipeDir) { G.falls++; snd.poof(); fx.splash(w.p[0], w.p[1] - 1, w.p[2]); wipe(() => { place(G.cp); snd.spawn(); }); }
+    }
+    if (G.mode === 'finish') { const e = C.end.goal, r = [Math.cos(e.yaw), -Math.sin(e.yaw)], b = [Math.sin(e.yaw), Math.cos(e.yaw)]; if (G.endT > 0.25 && G.endT < 6 && Math.random() < dt * 5) { const s = Math.random() < 0.5 ? -1 : 1; fx.party(e.x + r[0] * s * 3 + b[0] * 1.2, e.y + 0.4, e.z + r[1] * s * 3 + b[1] * 1.2, 26, 9, 3); } if (G.endT > 1.7 && document.body.dataset.mode !== 'finish') { show('finish'); $('replay').focus({ preventScroll: true }); } }
+    if (G.toastT > 0 && G.mode === 'play') { G.toastT -= dt; if (G.toastT <= 0) el.toast.classList.remove('on'); }
+    if (G.wipeDir) { G.wipe += G.wipeDir * dt / (G.wipeDir < 0 ? 0.38 : 0.46); if (G.wipe <= 0 && G.wipeDir < 0) { G.wipe = 0; G.wipeDir = 1; const fn = G.wipeDone; G.wipeDone = null; fn && fn(); } else if (G.wipe >= 1 && G.wipeDir > 0) { G.wipe = 1; G.wipeDir = 0; } }
+    snd.roll(live && G.mode !== 'title' ? w.speed : 0, w.grounded, G.mode === 'title' ? 1 : Math.hypot(...w.v)); snd.tune();
+  }
+
+  /* ---------------- pictures ---------------- */
+  function pictures(dt) {
+    const T = G.t;
+    wheel.position.set(w.p[0], w.p[1], w.p[2]); wheel.rotation.set(0, w.yaw, -w.lean, 'YXZ'); wheel.userData.spin.rotation.x = -w.ang;
+    /* mood of the rider */
+    mood.fall = G.fallT > 0; mood.cheer = G.mode === 'finish' && G.endT > 0.5; mood.calm = G.mode === 'title'; mood.look = null; mood.face = undefined; mood.wave = false;
+    if (G.mode === 'title') { mood.face = Math.PI * 0.90; mood.look = lookAt.copy(camera.position); mood.wave = Math.sin(T * 0.55) > -0.25; }
+    else if (G.mode === 'finish') { mood.face = G.endT > 0.35 ? Math.PI : undefined; if (G.endT > 0.6) mood.look = lookAt.copy(camera.position); }
+    else if (mouse.st.idle > 4.5) { mood.face = Math.PI * 0.94; mood.look = lookAt.copy(camera.position); mood.wave = mouse.st.idle % 7 > 5; }
+    mouse.update(dt, w, mood); world.update(dt, T, w); fx.update(dt, T);
+    /* landing ring */
+    const gr = w.grounded || G.mode !== 'play' ? null : groundBelow(C.solids, w.p[0], w.p[1], w.p[2]), k = fx.ring.material.uniforms.k; const h = gr ? w.p[1] - Phys.R - gr.y : 0;
+    k.value += ((gr && h > 0.25 ? 1 : 0) - k.value) * Math.min(1, dt * 14); fx.ring.visible = k.value > 0.02; if (gr) { fx.ring.position.set(w.p[0], gr.y + 0.012, w.p[2]); fx.ring.quaternion.setFromUnitVectors(tmp.set(0, 0, 1), tgt.set(...gr.n)); fx.ring.material.uniforms.s.value = clamp(h / 2.2, 0, 1); }
+
+    /* camera */
+    const asp = innerWidth / Math.max(1, innerHeight), sp = Math.hypot(w.v[0], w.v[2]); let base = 55; if (asp < 1.25) base = Math.min(80, 2 * Math.atan(Math.tan(33.5 * Math.PI / 180) / asp) * 180 / Math.PI);
+    if (G.mode === 'title') {
+      const a = w.yaw + Math.sin(T * 0.16) * 0.22 + 0.34, wide = asp > 1.05, d = wide ? 4.5 : 5.6; camera.position.set(w.p[0] + Math.sin(a) * d, w.p[1] + 1.05 + Math.sin(T * 0.21) * 0.10, w.p[2] + Math.cos(a) * d); const rx = Math.cos(a), rz = -Math.sin(a), sh = wide ? -0.20 : 0; cam.look.set(w.p[0] + rx * sh, w.p[1] + (wide ? 0.12 : -0.10), w.p[2] + rz * sh); cam.fov += (base * 0.88 - cam.fov) * Math.min(1, dt * 6);
+      cam.yaw = w.yaw; cam.fx = w.p[0]; cam.fy = w.p[1]; cam.fz = w.p[2];
+    } else {
+      const fin = G.mode === 'finish' ? sstep(0.2, 2.0, G.endT) : 0;
+      if (cam.hold > 0) cam.hold -= dt; else if (!drag) { const k = Math.exp(-dt * (sp > 1 ? 2.6 : 0.5)); cam.ox *= k; cam.oy *= k; }
+      cam.yaw += angDiff(G.mode === 'finish' ? C.end.goal.yaw : w.yaw, cam.yaw) * (1 - Math.exp(-dt * (w.grounded ? 3.6 : 2.4)));
+      const f = 1 - Math.exp(-dt * 16); cam.fx += (w.p[0] - cam.fx) * f; cam.fz += (w.p[2] - cam.fz) * f;
+      const fy = Math.max(w.p[1], G.lastY - (G.fallT ? 1.2 : 3)); cam.fy += (fy - cam.fy) * (1 - Math.exp(-dt * (w.grounded ? 8 : fy < cam.fy ? 5 : 3.4)));
+      cam.vy += ((w.grounded ? w.v[1] : clamp(w.v[1], -8, 2)) - cam.vy) * (1 - Math.exp(-dt * 3));
+      const a = cam.yaw + cam.ox, port = asp < 0.85 ? 1 : 0, d = mix(4.55 + Math.min(sp, 16) * 0.085 + port * 0.5, 7.4, fin), el_ = clamp(0.445 + cam.oy + port * 0.10 - fin * 0.30, 0.02, 1.35);
+      tgt.set(cam.fx, cam.fy, cam.fz); const cx = Math.sin(a) * Math.cos(el_) * d, cz = Math.cos(a) * Math.cos(el_) * d; camera.position.set(tgt.x + cx, tgt.y + 0.30 + Math.sin(el_) * d - cam.vy * 0.05, tgt.z + cz);
+      const ah = mix(2.7, 0.0, fin) * Math.max(0, Math.cos(cam.ox)); cam.look.set(tgt.x - Math.sin(cam.yaw) * ah, mix(tgt.y + 0.62 + cam.vy * 0.17, tgt.y - 0.75, fin), tgt.z - Math.cos(cam.yaw) * ah);
+      if (G.fallT) { // look straight down the hole it fell through, so no deck gets in the way
+        const k = sstep(0, 0.55, G.fallT), b = 1.5; camera.position.lerp(tmp.set(w.p[0] + Math.sin(a) * b, G.lastY + 4.4, w.p[2] + Math.cos(a) * b), k); cam.look.lerp(tmp.set(w.p[0], w.p[1] + 0.5, w.p[2]), k); }
+      if (cam.blend < 1) { cam.blend = Math.min(1, cam.blend + dt / 1.1); const k = sstep(0, 1, cam.blend); camera.position.lerpVectors(cam.from, tmp.copy(camera.position), k); cam.look.lerpVectors(cam.fromT, tmp.copy(cam.look), k); }
+      cam.fov += (base + (calm ? 0 : clamp(sp - 6, 0, 12) * 1.15) - fin * 8 - cam.fov) * Math.min(1, dt * 4);
+    }
+    cam.shake *= Math.exp(-dt * 7); if (cam.shake > 0.004) { camera.position.x += Math.sin(T * 71) * cam.shake * 0.12; camera.position.y += Math.sin(T * 83 + 1) * cam.shake * 0.16; }
+    camera.up.set(0, 1, 0); camera.lookAt(cam.look); cam.tilt += ((G.mode === 'play' && !calm ? -w.lean * 0.055 : 0) - cam.tilt) * Math.min(1, dt * 5); camera.rotateZ(cam.tilt);
+    camera.fov = cam.fov; camera.aspect = g.W / g.H; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    g.aimSun(tmp.set(w.p[0] - Math.sin(cam.yaw) * 6, w.p[1], w.p[2] - Math.cos(cam.yaw) * 6));
+    /* wipe and speed blur */
+    const U = g.uFin; U.time.value = T; const bl = calm || G.mode !== 'play' ? 0 : clamp((sp - 8.5) / 9, 0, 1) * 0.075; U.blur.value += (bl - U.blur.value) * Math.min(1, dt * 4); if (U.blur.value < 0.002) U.blur.value = 0;
+    if (G.wipeDir || G.wipe < 1 && G.wipe > 0) { ndc.set(w.p[0], w.p[1] + 0.5, w.p[2]).project(camera); U.iris.value.set(clamp(ndc.x * 0.5 + 0.5, 0.15, 0.85), clamp(ndc.y * 0.5 + 0.5, 0.15, 0.85), G.wipe <= 0 ? -0.2 : 1.5 * Math.pow(G.wipe, 1.6)); } else U.iris.value.z = 2;
+    hud();
+    const h1 = G.mode === 'play' && G.cp === 0; $('keys').classList.toggle('on', h1 && !(G.used.f && G.used.s && G.used.j)); $('k1').classList.toggle('ok', !!G.used.f); $('k2').classList.toggle('ok', !!G.used.s); $('k3').classList.toggle('ok', !!G.used.j);
+  }
+
+  /* ---------------- size and speed ---------------- */
+  let scale = 1, lw = 0, lh = 0;
+  function resize(force) {
+    const cw = Math.max(1, canvas.clientWidth), ch = Math.max(1, canvas.clientHeight), dpr = Math.min(window.devicePixelRatio || 1, 2), k = Math.min(1, Math.sqrt(q.px * scale / (cw * ch * dpr * dpr))), W = Math.max(2, Math.round(cw * dpr * k)), H = Math.max(2, Math.round(ch * dpr * k));
+    if (!force && W === lw && H === lh) return; lw = W; lh = H; g.renderer.setPixelRatio(1); g.renderer.setSize(W, H, false); g.size(W, H, q);
+  }
+  new ResizeObserver(() => resize()).observe(canvas);
+  /* drop detail when the machine struggles; put it back if that made no difference */
+  const base = Object.assign({}, q); let avg = 16.7, since = 0, drops = 0, first = 0, settled = false;
+  function pace(ms) {
+    if (settled || window.__keep) return; avg += (ms - avg) * 0.06; since += ms;
+    if (avg > 22 && since > 1400) {
+      if (!drops) first = avg; else if (drops >= 3 && avg > first * 0.93) { settled = true; scale = 1; Object.assign(q, base); world.clouds.U.steps.value = q.steps; return resize(true); }
+      drops++; since = 0; if (scale > 0.5) scale *= 0.70; else if (q.ao) q.ao = false; else if (world.clouds.U.steps.value > 22) { world.clouds.U.steps.value = 22; q.cloud = 0.28; } else if (q.msaa) q.msaa = 0; else if (scale > 0.2) scale *= 0.75; else settled = true; resize(true);
+    } else if (avg < 13.5 && since > 8000 && scale < 1 && drops < 3) { since = 0; scale = Math.min(1, scale * 1.25); resize(true); }
+  }
+  let last = 0;
+  function frame(ts) {
+    requestAnimationFrame(frame); const raw = last ? ts - last : 16.7; last = ts; if (G.mode === 'pause' && !G.wipeDir) { snd.tune(); return; }
+    const dt = clamp(raw / 1000, 0.001, 0.05); tick(dt); pictures(dt); g.render(q, world.clouds); if (raw < 250) pace(raw);
+  }
+
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); G.mode = 'lost'; document.body.classList.remove('ready'); show('load'); stop('The graphics were interrupted. Reload the page to carry on.'); });
+
+  /* ---------------- go ---------------- */
+  fresh(); place(0, 0);
+  if (saved && saved.v === 1 && saved.playing) { G.cp = clamp(saved.cp | 0, 0, C.parts.length - 1); G.time = +saved.time || 0; G.falls = saved.falls | 0; (saved.got || []).forEach(i => { if (C.crumbs[i]) C.crumbs[i].got = true; }); G.crumbs = C.crumbs.filter(c => c.got).length; C.gates.forEach(a => { a.on = a.i <= G.cp; }); place(G.cp, 0); $('play').textContent = 'Keep rolling'; hud(true); }
+  const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => ({ v: 1, playing: G.mode !== 'title' && G.mode !== 'finish', cp: G.cp, time: G.time, falls: G.falls, got: C.crumbs.filter(c => c.got).map(c => c.id) }));
+  resize(true); bar(0.88, 'Fluffing the clouds'); await breathe();
+  for (let i = 0; i < 20; i++) tick(1 / 60); pictures(1 / 60);
+  try { if (g.renderer.compileAsync) await Promise.race([g.renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 9000))]); } catch (e) {}
+  bar(0.96, 'Ready'); await breathe();
+  /* draw everything once behind the loading screen, so nothing stutters the first time it comes into view */
+  { const cull = []; scene.traverse(o => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; cull.push(o); } }); world.gates.forEach(x => { x.on.visible = x.off.visible = true; }); g.render(q, world.clouds); cull.forEach(o => { o.frustumCulled = true; }); pictures(1 / 60); g.render(q, world.clouds); } await breathe();
+  bar(1); show('title'); document.body.classList.add('ready');
+  /* handle for poking at the game from the console */
+  window.rind = { G, w, C, g, q, cam, inp, tick, pictures, start, place, finish, world, mouse, fx, snd, resize, step(dt, n = 1) { for (let i = 0; i < n; i++) { tick(dt); pictures(dt); } }, draw() { g.render(q, world.clouds); } };
+  if (!window.__manual) requestAnimationFrame(frame);
+}
+{ const go = d => boot(d).catch(e => { console.error(e); $('stage').textContent = 'Something went wrong while loading. Reload the page to try again.'; $('load').classList.add('bad'); });
+  const h = window.claude && window.claude.hot; h && h.ready ? h.ready(go) : go(h && h.data || {}); }

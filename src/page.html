@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mind the Rind</title>
+<meta name="claude:search" content="A 3D browser game: a fluffy white mouse in a gingham scarf rides a wheel of cheese along plank decks above a sea of clouds, rolling, leaning and hopping over the gaps. Ten sections with cream crackers, balloon lifts, lazy Susans, seesaws and mousetraps, a timer and cheese crumbs to collect. Also known as: mouse game, cheese wheel game, rolling wheel platformer, balance and jump game.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Nunito:wght@600;800;900&display=swap">
+<style>
+/* Look: the paper band on the cheese. Navy field, cream line, red edge, one cheese-yellow button. */
+:root{color-scheme:light;--navy:#12486a;--deep:#0b334d;--cream:#ffeec2;--red:#d3242e;--cheese:#ffc531;--rind:#e58a18;--ink:#3a1d0c;--disp:Caprasimo,"Cooper Black",Georgia,serif}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--cheese);color:var(--cream);font:800 16px/1.45 Nunito,"Segoe UI",system-ui,sans-serif;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
+h1,h2,p,ul{margin:0;padding:0}h1,h2{font:400 40px/1.05 var(--disp);letter-spacing:.005em}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:0}
+.band{background:linear-gradient(var(--red) 0 7px,#0000 7px calc(100% - 7px),var(--red) calc(100% - 7px)),linear-gradient(#0000 0 11px,var(--cream) 11px 14px,#0000 14px calc(100% - 14px),var(--cream) calc(100% - 14px) calc(100% - 11px),#0000 calc(100% - 11px)),var(--navy);box-shadow:0 10px 30px #0b334d59}
+.go{font:400 26px/1 var(--disp);color:var(--ink);background:var(--cheese);min-height:60px;padding:0 34px 3px;border-radius:18px;box-shadow:inset 0 -6px 0 var(--rind),0 3px 0 #0b334d66;transition:transform .12s,box-shadow .12s,background .15s;white-space:nowrap}
+.go:hover{background:#ffd35c}.go:active{transform:translateY(3px);box-shadow:inset 0 -3px 0 var(--rind)}
+.alt{min-height:48px;padding:0 20px;border-radius:14px;box-shadow:inset 0 0 0 2px #ffeec266;white-space:nowrap}.alt:hover{box-shadow:inset 0 0 0 2px var(--cream)}
+kbd{display:inline-grid;place-items:center;min-width:32px;height:32px;padding:0 9px;margin-inline-end:4px;border-radius:8px;background:var(--cream);color:var(--deep);font:900 15px/1 Nunito,system-ui,sans-serif;box-shadow:inset 0 -3px 0 #d9b978}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-mode="load">
+<canvas id="view" tabindex="-1" aria-label="The game: a mouse riding a cheese wheel"></canvas>
+
+<style>
+#load{position:fixed;inset:0;z-index:9;display:grid;align-content:center;justify-items:center;gap:22px;padding:24px;color:var(--ink);text-align:center;transition:opacity .5s,visibility .5s;
+background:radial-gradient(circle at 12% 18%,#e99a1f 0 7vmax,#0000 7.15vmax),radial-gradient(circle at 86% 14%,#e99a1f 0 4.2vmax,#0000 4.35vmax),radial-gradient(circle at 78% 82%,#e99a1f 0 9vmax,#0000 9.15vmax),radial-gradient(circle at 20% 84%,#e99a1f 0 4.6vmax,#0000 4.75vmax),radial-gradient(circle at 60% 6%,#f0a92a 0 2vmax,#0000 2.15vmax),radial-gradient(circle at 36% 95%,#f0a92a 0 2.4vmax,#0000 2.55vmax),var(--cheese)}
+#load h1{font-size:clamp(46px,9vw,92px)}#load .band{width:min(420px,78vw);height:46px;padding:14px 0;overflow:hidden}
+#bar{height:100%;width:4%;background:var(--cream);transition:width .25s}#stage{font-size:17px}
+.ready #load{opacity:0;visibility:hidden}.bad .band{display:none}
+</style>
+<div id="load"><h1>Mind the Rind</h1><div class="band"><div id="bar"></div></div><p id="stage" role="status">Setting the table</p></div>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;padding:14px 16px;display:none}
+[data-mode=play] #hud,[data-mode=pause] #hud{display:block}
+#hud .row{display:flex;gap:10px;align-items:flex-start}
+.chip{display:flex;align-items:center;gap:9px;height:44px;padding:0 15px;border-radius:14px;background:var(--navy);box-shadow:inset 0 0 0 2px #ffeec23d,0 4px 14px #0b334d40;font:900 18px/1 Nunito,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.chip svg{width:26px;height:20px}.pop{animation:pop .3s}@keyframes pop{40%{transform:scale(1.13)}}
+#track{display:flex;gap:7px;align-items:center;height:44px;margin-inline:auto}
+#track i{width:11px;height:11px;border-radius:50%;background:#0b334d59;box-shadow:0 0 0 2px #fff9;transition:background .3s,transform .3s}#track .done{background:var(--cheese)}#track .now{background:var(--red);transform:scale(1.35)}
+.tools{display:flex;gap:8px;pointer-events:auto}
+.tools button{width:44px;height:44px;border-radius:14px;background:var(--navy);box-shadow:inset 0 0 0 2px #ffeec23d,0 4px 14px #0b334d40;display:grid;place-items:center}.tools button:hover{background:#1a5a83}
+.tools svg{width:22px;height:22px;fill:none;stroke:var(--cream);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.tools .off{display:none}[aria-pressed=false] .off{display:block}[aria-pressed=false] .wave{display:none}
+#toast{position:absolute;left:50%;bottom:20px;translate:-50% 14px;opacity:0;width:max-content;max-width:calc(100% - 32px);padding:21px 26px 21px;display:flex;flex-wrap:wrap;gap:2px 18px;align-items:baseline;justify-content:center;text-align:center;border-radius:4px;transition:opacity .35s,translate .35s}
+#toast.on{opacity:1;translate:-50% 0}#toast h2{font-size:25px}#toast p{font-size:16px}
+.touch #toast{bottom:auto;top:70px}
+#keys{position:absolute;left:50%;bottom:22px;translate:-50% 12px;opacity:0;display:flex;gap:18px;padding:9px 16px 9px 12px;border-radius:16px;background:var(--navy);transition:opacity .4s,translate .4s;white-space:nowrap}
+#keys.on{opacity:1;translate:-50% 0}#keys span{display:flex;align-items:center;transition:opacity .4s}#keys .ok{opacity:.38}
+.touch #keys{display:none}
+#stick,#hop{display:none}
+[data-mode=play].touch #hop{display:grid;place-items:center;position:absolute;right:20px;bottom:26px;width:112px;height:112px;border-radius:50%;background:var(--cheese);color:var(--ink);font:400 25px/1 var(--disp);box-shadow:inset 0 -8px 0 var(--rind),0 6px 18px #0b334d59;pointer-events:auto;touch-action:none}#hop.on{transform:translateY(4px);box-shadow:inset 0 -3px 0 var(--rind)!important}
+#stick.on{display:block;position:fixed;width:124px;height:124px;margin:-62px 0 0 -62px;border-radius:50%;background:#12486a59;box-shadow:inset 0 0 0 3px #ffeec2b3}#knob{position:absolute;inset:34px;border-radius:50%;background:var(--cream)}
+@media(max-width:720px){#track{display:none}.tools{margin-inline-start:auto}.chip{height:40px;padding:0 12px;font-size:16px}#toast{padding:20px 18px}#toast h2{font-size:22px}#toast p{font-size:15px}#hud{padding:12px}}
+@media(max-height:640px){#toast{padding:18px 20px;bottom:12px}#toast h2{font-size:20px}#toast p{font-size:14px}}
+@media(max-width:430px){#bMusic{display:none}}
+</style>
+<div id="hud">
+  <div class="row">
+    <div class="chip"><svg viewBox="0 0 60 46" aria-hidden="true"><path fill="#ffc531" d="M2 24Q24 1 52 5l5 18z"/><path fill="#f39a1c" d="m2 24 55-1v19L5 40z"/><g fill="#a9560c"><circle cx="18" cy="33" r="4.5"/><circle cx="34" cy="36" r="3"/><circle cx="47" cy="31" r="4.5"/></g></svg><span id="crumbs">0</span></div>
+    <div class="chip" id="time">0:00.0</div>
+    <div id="track" aria-hidden="true"></div>
+    <div class="tools">
+      <button id="bSound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z"/><path class="wave" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="off" d="m16 9.500 5 5m0-5-5 5"/></svg></button>
+      <button id="bMusic" aria-label="Music" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M9 17.500V6l10-2v11.500"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/><path class="off" d="M3 3l18 18"/></svg></button>
+      <button id="bPause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M9 5.500v13M15 5.500v13"/></svg></button>
+    </div>
+  </div>
+  <div id="toast" class="band" role="status"><h2 id="toastName"></h2><p id="toastTip"></p></div>
+  <div id="keys"><span id="k1"><kbd>W</kbd>roll</span><span id="k2"><kbd>A</kbd><kbd>D</kbd>lean and steer</span><span id="k3"><kbd>Space</kbd>hop</span></div>
+  <div id="stick"><div id="knob"></div></div><button id="hop" aria-label="Hop">Hop</button>
+</div>
+
+<style>
+#title{position:fixed;inset:auto 0 clamp(18px,6vh,60px);display:none;padding:34px max(5vw,22px) 32px}[data-mode=title] #title{display:block}
+#title .in{max-width:1180px;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 32px;align-items:center}
+#title h1{font-size:clamp(44px,6.6vw,84px)}#title .go{font-size:34px;min-height:78px;padding:0 50px 5px;border-radius:22px}
+#title .how{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;font-size:16px}#title .how span{display:flex;align-items:center;white-space:nowrap}#best{justify-self:end;font-size:15px}
+.touch .desk,.hand{display:none!important}.touch .hand{display:block!important}#title .how .hand{white-space:normal}
+@media(max-width:720px){#title .in{grid-template-columns:minmax(0,1fr);gap:16px}#title .go{width:100%;min-height:66px}#best{justify-self:start}#best:empty{display:none}#title .how{gap:8px 16px;font-size:15px}}
+@media(max-height:520px){#title{padding-block:22px;bottom:10px}#title h1{font-size:38px}#title .go{min-height:56px;font-size:26px}}
+</style>
+<section id="title" class="band"><div class="in">
+  <h1>Mind the Rind</h1><button id="play" class="go">Play</button>
+  <p class="how"><span class="desk"><kbd>W</kbd><kbd>S</kbd>roll</span><span class="desk"><kbd>A</kbd><kbd>D</kbd>lean and steer</span><span class="desk"><kbd>Space</kbd>hop the gaps, hold for higher</span><span class="desk"><kbd>R</kbd>back to the last flags</span><span class="hand">Drag on the left to roll and steer. Tap Hop to clear the gaps.</span></p>
+  <p id="best"></p>
+</div></section>
+
+<style>
+.sheet{position:fixed;inset:0;display:none;align-content:center}
+.sheet>.band{padding:40px max(5vw,22px) 38px}.sheet .in{max-width:760px;margin:auto;display:grid;gap:18px;justify-items:center;text-align:center}
+.acts{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:center}
+[data-mode=pause] #pause{display:grid;background:#0b334d4d}
+[data-mode=finish] #finish{display:grid;align-content:end;padding-bottom:clamp(14px,5vh,48px)}
+#rank{font-size:clamp(46px,8vw,84px)}#sum{font-size:18px}#record{font-size:16px}
+#scale{list-style:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;border-radius:12px;overflow:hidden;background:var(--deep)}#scale li{padding:9px 4px;font-size:15px;line-height:1.15;display:grid;place-items:center}#scale li+li{box-shadow:inset 2px 0 0 #ffeec229}#scale .me{background:var(--cheese);color:var(--ink)}
+@media(max-width:520px){#scale li{font-size:13px}.sheet>.band{padding-block:32px}}
+@media(max-height:620px){#finish .in{gap:10px}#finish .band{padding-block:26px}#rank{font-size:44px}}
+</style>
+<section id="pause" class="sheet" role="dialog" aria-label="Paused"><div class="band"><div class="in"><h2>Paused</h2><div class="acts"><button id="resume" class="go">Keep rolling</button><button id="flags" class="alt">Back to the last flags</button><button id="over" class="alt">Start over</button></div></div></div></section>
+<section id="finish" class="sheet" role="dialog" aria-label="Finished"><div class="band"><div class="in"><h2 id="rank"></h2><p id="sum"></p><ul id="scale"></ul><p id="record"></p><div class="acts"><button id="replay" class="go">Ride again</button></div></div></div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js" onerror="document.getElementById('stage').textContent='The 3D library could not be loaded. Check your connection and reload.';document.getElementById('load').classList.add('bad')"></script>
+<script>
+/*__GAME__*/
+</script>
+</body>
+</html>
