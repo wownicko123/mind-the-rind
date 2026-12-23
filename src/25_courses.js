@@ -7,7 +7,7 @@ const LEVELS = [
   { id: 'cheddar', name: 'Morning Cheddar', about: 'Planks, crackers, lifts and a mousetrap.', sky: 'morning', cheese: 'cheddar', par: 118, make: morningCheddar },
   { id: 'leicester', name: 'Red Leicester Sunset', about: 'Butter, rolling pins and a very keen toaster.', sky: 'sunset', cheese: 'leicester', par: 82, make: leicesterSunset },
   { id: 'brie', name: 'Brie Cold Outside', about: 'Ice, gusts and a climb round a candle.', sky: 'snow', cheese: 'brie', par: 85, make: brieCold },
-  { id: 'stilton', name: 'Midnight Stilton', about: 'Swinging cheeses, vanishing planks and the moon.', sky: 'night', cheese: 'stilton', par: 100, make: midnightStilton },
+  { id: 'stilton', name: 'Midnight Stilton', about: 'Swinging cheeses, vanishing planks and the moon.', sky: 'night', cheese: 'stilton', par: 95, make: midnightStilton },
   { id: 'edam', name: 'Great Balls of Edam', about: 'Things roll at you. Then something very large rolls after you.', sky: 'storm', cheese: 'edam', par: 92, make: ballsOfEdam },
   { id: 'dip', name: 'Lucky Dip', about: 'A course nobody has ridden before.', sky: 'morning', cheese: 'cheddar', par: 80, dip: true },
 ];
@@ -204,7 +204,7 @@ function midnightStilton(k) {
   arc(2, 2.4);
   gate('Night Flights', 'Balloons first, then something to dodge.').place(deck(7, 8, { gap: 2.4, trim: T.red }));
   const ride = it => crumb([it.x, it.y, it.z], { ride: it });
-  ride(lift(2.4, 0.2, 'up', 1.2, 4.8, 0)); arc(1, 2.5, 0, 0, 1.2); ride(lift(2.5, 0.2, 'side', 3, 5.6, 1.4)); arc(1, 2.6, 0, 0, 1.2);
+  ride(lift(2.4, 0.1, 'up', 0.9, 5.2, 0)); arc(1, 2.4, 0, 0, 1.2); ride(lift(2.4, 0.2, 'side', 2.2, 6.2, 1.4, 5.4)); arc(1, 2.6, 0, 0, 1.2);
   const c = deck(5, 16, { gap: 2.6, trim: T.red }); swing(c, { mid: 1, period: 3.2, phase: 0.6 }); row(3);
 
   arc(2, 2.4);

@@ -28,7 +28,7 @@ const THEMES = {
 const RINDS = {
   cheddar: { rind: '#e58a18', face: '#f5ab25', deep: '#e58a22', pale: '#ffcf62', hill: ['#ffd34f', '#ffbe34', '#f8b033'], amb: [1.10, 0.93, 0.70], leakCol: [1.15, 0.62, 0.16], words: 'EXTRA MATURE', rough: 0.44, coatk: 0.35 },
   leicester: { rind: '#d8611f', face: '#f68d38', deep: '#dc6a20', pale: '#ffbb78', hill: ['#ffb066', '#fb9046', '#e87a32'], amb: [1.08, 0.94, 0.78], leakCol: [1.12, 0.60, 0.22], words: 'RED LEICESTER', rough: 0.44, coatk: 0.35 },
-  brie: { rind: '#f2ede2', face: '#f3dda2', deep: '#e8bf63', pale: '#fffdf7', hill: ['#f8ebc6', '#fbf8f1', '#efe6d4'], amb: [1.0, 0.99, 0.97], leakCol: [1.02, 0.93, 0.76], words: 'BRIE ENCOUNTER', rough: 0.82, coatk: 0.02, coat: 1 },
+  brie: { rind: '#f2ede2', face: '#f7e8c0', deep: '#ecca80', pale: '#fffdf7', hill: ['#f8ebc6', '#fbf8f1', '#efe6d4'], amb: [1.0, 0.99, 0.97], leakCol: [1.02, 0.93, 0.76], words: 'BRIE ENCOUNTER', rough: 0.82, coatk: 0.02, coat: 1 },
   stilton: { rind: '#9b8257', face: '#f0e4c0', deep: '#d5c48f', pale: '#fcf6e2', vein: '#33566f', hill: ['#f6eecb', '#e9dfb8', '#b5a77c'], amb: [1.04, 1, 0.94], leakCol: [1.05, 0.95, 0.72], words: 'STILTON ROLLING', rough: 0.60, coatk: 0.12 },
   edam: { rind: '#b80f1b', face: '#f9c747', deep: '#f0ae2c', pale: '#ffdf86', hill: ['#f7c445', '#c41c26', '#ad121c'], amb: [1.06, 0.95, 0.80], leakCol: [1.15, 0.35, 0.14], words: 'EDAM FAST', rough: 0.24, coatk: 0.75, coat: 1 },
 };

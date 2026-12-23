@@ -21,9 +21,12 @@ function makeBoard(store) {
   /* rides that could not be sent wait here and go with the next one */
   const waiting = { all: () => store.get('unsent', {}), add(level, r) { const u = waiting.all(); if (!u[level] || better(r, u[level])) { u[level] = r; store.set('unsent', u); } }, drop(level) { const u = waiting.all(); delete u[level]; store.set('unsent', u); } };
 
+  /* what is up on the shared board under this name, so a new name can follow */
+  const sent = (level, r) => { const s = store.get('sent', {}); if (!s[level] || better(r, s[level])) { s[level] = r; for (const k of Object.keys(s).filter(k => k.startsWith('daily-')).sort().slice(0, -1)) delete s[k]; store.set('sent', s); } };
+
   const B = {
     online, name: clean(store.get('name', '')),
-    async rename(n) { n = clean(n); if (!n || n === B.name) return; const was = B.name; B.name = n; store.set('name', n); const all = store.get('here', {}); for (const k in all) { const mine = all[k].find(r => r.name === was); if (mine && !all[k].some(r => r.name === n)) mine.name = n; } store.set('here', all); if (!online || !was) return; const sent = store.get('sent', {}); for (const k in sent) { delete cache[k]; try { cache[k] = { at: Date.now(), d: await send(k, sent[k]) }; } catch (e) {} } },
+    async rename(n) { n = clean(n); if (!n || n === B.name) return; const was = B.name; B.name = n; store.set('name', n); const all = store.get('here', {}); for (const k in all) { const mine = all[k].find(r => r.name === was); if (mine && !all[k].some(r => r.name === n)) mine.name = n; } store.set('here', all); if (!online || !was) return; const up = store.get('sent', {}); for (const k in up) { delete cache[k]; try { cache[k] = { at: Date.now(), d: await send(k, up[k]) }; } catch (e) {} } },
     async look(level) {
       if (!online) return here(level); const c = cache[level]; if (c && Date.now() - c.at < 20000) return c.d;
       try { const d = await ask(`${BOARD_URL}?level=${encodeURIComponent(level)}&player=${id}`); cache[level] = { at: Date.now(), d }; return d; } catch (e) { return Object.assign(here(level), { lost: true }); }
@@ -31,10 +34,10 @@ function makeBoard(store) {
     async post(level, ride) {
       const r = { name: B.name, time: Math.round(ride.time * 1000) / 1000, crumbs: ride.crumbs, falls: ride.falls }; keep(level, r); if (!online) return here(level);
       const w = waiting.all()[level], out = w && better(w, r) ? w : r;
-      try { const d = await send(level, out); cache[level] = { at: Date.now(), d }; waiting.drop(level); const s = store.get('sent', {}); if (!s[level] || better(out, s[level])) { s[level] = out; for (const k of Object.keys(s).filter(k => k.startsWith('daily-')).sort().slice(0, -1)) delete s[k]; store.set('sent', s); } B.flush(level); return d; }
+      try { const d = await send(level, out); cache[level] = { at: Date.now(), d }; waiting.drop(level); sent(level, out); B.flush(level); return d; }
       catch (e) { if (!e.said) waiting.add(level, r); return Object.assign(here(level), { lost: true }); }
     },
-    async flush(but) { if (!online || !B.name) return; const u = waiting.all(); for (const k in u) if (k !== but) { try { await send(k, u[k]); waiting.drop(k); delete cache[k]; } catch (e) { if (e.said) waiting.drop(k); else return; } } },
+    async flush(but) { if (!online || !B.name) return; const u = waiting.all(); for (const k in u) if (k !== but) { try { await send(k, u[k]); waiting.drop(k); sent(k, u[k]); delete cache[k]; } catch (e) { if (e.said) waiting.drop(k); else return; } } },
   };
   return B;
 }

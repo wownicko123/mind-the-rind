@@ -8,7 +8,7 @@ const TIERS = [
   { px: 1.25e6, msaa: 4, cloud: 0.42, ao: true, shells: 10, shadow: 2048, wood: 1024, steps: 36, lamps: 2 },
   { px: 2.40e6, msaa: 4, cloud: 0.50, ao: true, shells: 14, shadow: 2048, wood: 2048, steps: 44, lamps: 3 }];
 const RATINGS = [[0, 'Mild'], [24, 'Medium'], [46, 'Mature'], [66, 'Extra mature'], [84, 'Vintage']];
-const clock = t => { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
+const clock = t => { t = Math.round(t * 10) / 10; const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
 const place10 = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 /* a cheese seen from above, for the course cards */
 function cheeseIcon(id) {
@@ -176,7 +176,7 @@ async function boot(saved) {
     G.rank = r; $('rank').textContent = RATINGS[r][1]; $('sum').textContent = `${clock(G.time)} on the clock, ${G.crumbs} of ${total} crumbs, ${G.falls === 0 ? 'no tumbles' : G.falls === 1 ? 'one tumble' : G.falls + ' tumbles'}.`;
     $('scale').innerHTML = RATINGS.map((x, i) => `<li class="${i === r ? 'me' : ''}">${x[1]}</li>`).join('');
     const key = G.board || 'dip-' + G.seed, was = bests[key], better = !was || G.time < was.t, dip = LEVELS[G.level].dip, versus = dip ? (G.time < G.robot ? ` You beat the robot by ${clock(G.robot - G.time)}.` : ` The robot took ${clock(G.robot)}.`) : '';
-    $('record').textContent = (better ? (was ? `New best, ${clock(was.t - G.time)} faster than before.` : 'First ride on the board. That is the time to beat.') : `Your best is ${clock(was.t)}.`) + versus;
+    $('record').textContent = (better ? (was ? `New best, ${clock(was.t - G.time)} faster than before.` : 'Your first ride here. That is the time to beat.') : `Your best is ${clock(was.t)}.`) + versus;
     if (better) { bests[key] = { t: G.time, r: RATINGS[r][1], c: G.crumbs }; const keep = {}; for (const k in bests) if (!/^dai|^dip/.test(k) || k === holeOf(DIP)) keep[k] = bests[k]; store.set('bests', keep); }
     $('next').textContent = dip ? 'Another dip' : G.level + 1 === DIP ? 'Lucky Dip' : 'Next course'; post();
   }
@@ -186,7 +186,7 @@ async function boot(saved) {
     const f = $('nameForm'), p = $('place'), level = G.board, ride = { time: G.time, crumbs: G.crumbs, falls: G.falls }; G.ride = ride; f.hidden = true; p.textContent = ''; $('topBtn2').hidden = !level; if (!level) return;
     if (!board.name) { f.hidden = false; $('nameWhy').textContent = board.online ? 'Put your time on the leaderboard. Everyone who plays can see the name, and your best rides go up under it from now on.' : 'Put a name to that time. Scores stay on this device.'; return; }
     p.textContent = board.online ? 'Posting your time\u2026' : ''; const d = await board.post(level, ride); if (G.ride !== ride) return;
-    const at = d.rank ? `${place10(d.rank)} of ${d.riders}` : ''; p.textContent = d.lost ? 'The leaderboard is out of reach right now. Your time is saved here and goes up with your next ride.' : at ? `${board.name}, you are ${at} on ${LEVELS[G.level].dip ? 'today\u2019s dip' : LEVELS[G.level].name}${d.shared ? '' : ', on this device'}.` : '';
+    const at = d.rank ? `${place10(d.rank)} of ${d.riders}` : ''; p.textContent = d.lost ? 'The leaderboard is out of reach right now. Your time is saved here and will go up later.' : at ? `${board.name}, you are ${at} on ${LEVELS[G.level].dip ? 'today\u2019s dip' : LEVELS[G.level].name}${d.shared ? '' : ', on this device'}.` : '';
   }
   $('nameForm').onsubmit = async e => { e.preventDefault(); const v = $('name').value.trim(); if (!v) { $('name').focus(); return; } await board.rename(v); $('name').blur(); post(); };
   let tab = 0, asked = 0;
@@ -286,10 +286,11 @@ async function boot(saved) {
       const f = 1 - Math.exp(-dt * 16); cam.fx += (w.p[0] - cam.fx) * f; cam.fz += (w.p[2] - cam.fz) * f;
       const fy = Math.max(w.p[1], G.lastY - (G.fallT ? 1.2 : 3)); cam.fy += (fy - cam.fy) * (1 - Math.exp(-dt * (w.grounded ? 8 : fy < cam.fy ? 5 : 3.4)));
       cam.vy += ((w.grounded ? w.v[1] : clamp(w.v[1], -8, 2)) - cam.vy) * (1 - Math.exp(-dt * 3));
-      const bo = C.boulder, chase = bo && bo.on && !bo.fall ? clamp((12.5 - bo.near) / 6, 0, 1) : 0; cam.up = (cam.up || 0) + (chase - (cam.up || 0)) * (1 - Math.exp(-dt * 4));
-      const a = cam.yaw + cam.ox, port = asp < 0.85 ? 1 : 0, d = mix(4.55 + Math.min(sp, 16) * 0.085 + port * 0.5, 7.4, fin), el_ = clamp(0.445 + cam.oy + port * 0.10 - fin * 0.30 + cam.up * 0.60, 0.02, 1.35);
+      const bo = C.boulder, chase = bo && bo.on && !bo.fall ? clamp((9.6 - bo.near) / 3.8, 0, 1) : 0; cam.up = (cam.up || 0) + (chase - (cam.up || 0)) * (1 - Math.exp(-dt * 4));
+      const free = fin ? 1 - clamp(($('finish').firstElementChild.offsetHeight + 12) / Math.max(1, innerHeight), 0, 0.74) : 1, back = fin ? Math.max(7.4, 2.7 / (2 * Math.tan(cam.fov * Math.PI / 360) * free * 0.84)) : 0;
+      const a = cam.yaw + cam.ox, port = asp < 0.85 ? 1 : 0, d = mix(4.55 + Math.min(sp, 16) * 0.085 + port * 0.5, back, fin), el_ = clamp(0.445 + cam.oy + port * 0.10 - fin * 0.30 + cam.up * 0.60, 0.02, 1.35);
       tgt.set(cam.fx, cam.fy, cam.fz); const cx = Math.sin(a) * Math.cos(el_) * d, cz = Math.cos(a) * Math.cos(el_) * d; camera.position.set(tgt.x + cx, tgt.y + 0.30 + Math.sin(el_) * d - cam.vy * 0.05, tgt.z + cz);
-      const ah = mix(2.7, 0.0, fin) * Math.max(0, Math.cos(cam.ox)); cam.look.set(tgt.x - Math.sin(cam.yaw) * ah, mix(tgt.y + 0.62 + cam.vy * 0.17, tgt.y - 0.75, fin), tgt.z - Math.cos(cam.yaw) * ah);
+      const ah = mix(2.7, 0.0, fin) * Math.max(0, Math.cos(cam.ox)); cam.look.set(tgt.x - Math.sin(cam.yaw) * ah, mix(tgt.y + 0.62 + cam.vy * 0.17, tgt.y + 0.52, fin), tgt.z - Math.cos(cam.yaw) * ah);
       if (G.fallT) { // look straight down the hole it fell through, so no deck gets in the way
         const k = sstep(0, 0.55, G.fallT), b = 1.5; camera.position.lerp(tmp.set(w.p[0] + Math.sin(a) * b, G.lastY + 4.4, w.p[2] + Math.cos(a) * b), k); cam.look.lerp(tmp.set(w.p[0], w.p[1] + 0.5, w.p[2]), k); }
       if (cam.blend < 1) { cam.blend = Math.min(1, cam.blend + dt / 1.1); const k = sstep(0, 1, cam.blend); camera.position.lerpVectors(cam.from, tmp.copy(camera.position), k); cam.look.lerpVectors(cam.fromT, tmp.copy(cam.look), k); }
@@ -297,7 +298,7 @@ async function boot(saved) {
     }
     cam.shake *= Math.exp(-dt * 7); if (cam.shake > 0.004) { camera.position.x += Math.sin(T * 71) * cam.shake * 0.12; camera.position.y += Math.sin(T * 83 + 1) * cam.shake * 0.16; }
     camera.up.set(0, 1, 0); camera.lookAt(cam.look); cam.tilt += ((G.mode === 'play' && !calm ? -w.lean * 0.055 : 0) - cam.tilt) * Math.min(1, dt * 5); camera.rotateZ(cam.tilt);
-    { const b = G.mode === 'title' ? $('title') : document.body.dataset.mode === 'finish' ? $('finish').firstElementChild : null, want = b ? clamp((b.offsetHeight + 12) / Math.max(1, innerHeight) * (G.mode === 'title' ? 0.50 : 0.44), 0, G.mode === 'title' ? 0.36 : 0.27) : 0; cam.lift = cam.lift === undefined ? want : cam.lift + (want - cam.lift) * Math.min(1, dt * 4); if (cam.lift > 0.001) camera.setViewOffset(1, 1, 0, cam.lift, 1, 1); else camera.clearViewOffset(); }
+    { const b = G.mode === 'title' ? $('title') : document.body.dataset.mode === 'finish' ? $('finish').firstElementChild : null, want = b ? clamp((b.offsetHeight + 12) / Math.max(1, innerHeight) * 0.50, 0, 0.37) : 0; cam.lift = cam.lift === undefined ? want : cam.lift + (want - cam.lift) * Math.min(1, dt * 4); if (cam.lift > 0.001) camera.setViewOffset(1, 1, 0, cam.lift, 1, 1); else camera.clearViewOffset(); }
     camera.fov = cam.fov; camera.aspect = g.W / g.H; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     g.aimSun(tmp.set(w.p[0] - Math.sin(cam.yaw) * 6, w.p[1], w.p[2] - Math.cos(cam.yaw) * 6));
     if (!calm) { const v = lib.clouds.weather(dt, cam.yaw); if (v) snd.thunder(v); }
