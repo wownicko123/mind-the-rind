@@ -1,8 +1,12 @@
-// node test.mjs : checks the score keeper against a pretend store
+// npm test : first the rules against a pretend store, then the packed file that really goes live,
+// copied somewhere with nothing installed, against Netlify's own storage server running on this computer
 import assert from 'node:assert/strict';
-import { register } from 'node:module';
-register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, n) { return s === '@netlify/blobs' ? { url: 'data:text/javascript,export const getStore=()=>null', shortCircuit: true } : n(s, c); }`));
-const { handle, tidy } = await import('./netlify/functions/scores.mjs');
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { BlobsServer } from '@netlify/blobs/server';
+import { handle, tidy } from './src/scores.mjs';
 const m = new Map(), store = { list: async ({ prefix }) => ({ blobs: [...m.keys()].filter(k => k.startsWith(prefix)).map(key => ({ key })) }), set: async (k, v) => { m.set(k, v); }, delete: async k => { m.delete(k); } };
 const now = Date.UTC(2026, 11, 23, 17), HOME = 'https://wownicko123.github.io', P = 'https://x/api/scores';
 const post = async (b, origin = HOME) => { const r = await handle(new Request(P, { method: 'POST', headers: { origin }, body: JSON.stringify(b) }), store, now); return { status: r.status, body: await r.json(), cors: r.headers.get('access-control-allow-origin') }; };
@@ -20,4 +24,19 @@ assert.equal((await post(ride('player-x', 'Daily Dora', 60, { level: 'daily-2026
 assert.equal(tidy('  <b>Bob</b>  '), 'bBobb'); assert.equal(tidy('sh1t head'), 'A mouse'); assert.equal(tidy(''), 'A mouse'); assert.equal(tidy('Émilie 🐭'), 'Émilie'); assert.equal(tidy('a/b/c'), 'abc');
 for (let i = 0; i < 14; i++) await post(ride('crowd-player-' + i, 'Rider ' + i, 100 + i)); r = await get('?level=cheddar&player=crowd-player-13'); assert.equal(r.top.length, 10); assert.equal(r.rank, 16); assert.equal(r.riders, 16);
 assert.equal((await get('?level=brie')).top.length, 0);
-console.log('score keeper: all checks passed');
+console.log('rules: all checks passed');
+
+const was = readFileSync('netlify/functions/scores.mjs', 'utf8'); execFileSync(process.execPath, ['pack.mjs']); assert.equal(readFileSync('netlify/functions/scores.mjs', 'utf8'), was, 'packed file is out of date: run "npm run pack"');
+const dir = mkdtempSync(join(tmpdir(), 'rind-')), server = new BlobsServer({ directory: join(dir, 'store'), token: 'secret' }), { port } = await server.start(), url = `http://localhost:${port}`;
+globalThis.netlifyBlobsContext = Buffer.from(JSON.stringify({ edgeURL: url, uncachedEdgeURL: url, token: 'secret', siteID: 'site', deployID: 'deploy' })).toString('base64');
+copyFileSync('netlify/functions/scores.mjs', join(dir, 'scores.mjs')); const live = (await import(join(dir, 'scores.mjs')));
+assert.equal(live.config.path, '/api/scores');
+const call = async (q, body, origin = HOME) => { const r = await live.default(new Request(P + q, body ? { method: 'POST', headers: { origin }, body: JSON.stringify(body) } : { headers: { origin } })); return { status: r.status, body: await r.json(), cors: r.headers.get('access-control-allow-origin') }; };
+let l = await call('?level=stilton&player=player-one'); assert.deepEqual([l.status, l.cors, l.body], [200, HOME, { top: [], riders: 0, rank: 0 }]);
+l = await call('', ride('player-one', 'Brie & Co, 100%', 101.2, { level: 'stilton' })); assert.deepEqual([l.status, l.body.rank, l.body.top[0].name], [200, 1, 'Brie & Co, 1']);
+l = await call('', ride('player-two', 'Émilie', 99.5, { level: 'stilton' })); l = await call('', ride('player-one', 'Nib', 95.5, { level: 'stilton' })); l = await call('?level=stilton&player=player-two');
+assert.deepEqual(l.body, { top: [{ name: 'Nib', time: 95.5, crumbs: 80, falls: 1, you: false }, { name: 'Émilie', time: 99.5, crumbs: 80, falls: 1, you: true }], riders: 2, rank: 2 });
+await Promise.all(Array.from({ length: 12 }, (_, i) => call('', ride('rush-player-' + i, 'Rush ' + i, 110 + i, { level: 'edam' })))); l = await call('?level=edam&player=rush-player-11'); assert.deepEqual([l.body.riders, l.body.rank, l.body.top.length], [12, 12, 10], 'twelve people finishing at once all count');
+assert.equal((await call('', ride('player-x', 'x', 90), 'https://evil.example')).status, 403);
+for (let i = 0; i < 3; i++) l = await call('', ride('player-twice', 'Zoë B. Mouse', 88.8, { level: 'brie' })); assert.deepEqual([l.body.riders, l.body.top[0].name, l.body.top[0].time], [1, 'Zoë B. Mouse', 88.8], 'sending the same score again keeps it');
+await server.stop(); console.log('packed file with real storage: all checks passed');
