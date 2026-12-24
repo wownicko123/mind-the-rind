@@ -100,6 +100,11 @@ background:radial-gradient(circle at 12% 18%,#e99a1f 0 7vmax,#0000 7.15vmax),rad
 #title .how{font-size:14.5px;gap:6px 14px}#best{order:2}#best:empty{display:none}}
 @media(max-height:620px){#title{padding-block:22px 20px;bottom:8px}#title h1{font-size:34px}#title .go{min-height:52px;font-size:25px}#title .in{gap:9px 20px}.lv{min-height:52px;padding-block:5px 6px}.lv svg.ch{width:32px;height:32px}}
 @media(max-height:470px){#title .how{display:none}}
+/* the tip link: only on the title screen, in the corner the sound and pause buttons use during a ride */
+#tip{position:fixed;z-index:4;top:14px;right:16px;display:none;place-items:center;width:44px;height:44px;border-radius:14px;background:var(--navy);box-shadow:inset 0 0 0 2px #ffeec23d,0 4px 14px #0b334d40}
+[data-mode=title] #tip{display:grid}[data-board] #tip{visibility:hidden}#tip:hover{background:#1a5a83}
+#tip svg{width:24px;height:24px;fill:none;stroke:var(--cream);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:720px){#tip{top:12px;right:12px}}
 </style>
 <section id="title" class="band"><div class="in">
   <h1>Mind the Rind</h1><div class="cta"><button id="play" class="go">Play</button><button id="topBtn" class="alt">Leaderboard</button></div>
@@ -107,6 +112,7 @@ background:radial-gradient(circle at 12% 18%,#e99a1f 0 7vmax,#0000 7.15vmax),rad
   <p class="how"><span class="desk"><kbd>W</kbd><kbd>S</kbd>roll</span><span class="desk"><kbd>A</kbd><kbd>D</kbd>lean and steer</span><span class="desk"><kbd>Space</kbd>hop, hold for higher</span><span class="desk"><kbd>R</kbd>last flags</span><span class="hand">Drag on the left to roll and steer. Tap Hop to clear the gaps.</span></p>
   <p id="best"></p>
 </div></section>
+<a id="tip" href="https://buymeacoffee.com/nickgardnei" target="_blank" rel="noopener noreferrer" aria-label="Buy me a coffee" title="Buy me a coffee"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2.5c-1 1.1 1 1.9 0 3M12 2.5c-1 1.1 1 1.9 0 3"/><path d="M4 8.5h12v6a4.5 4.5 0 0 1-4.5 4.5h-3A4.5 4.5 0 0 1 4 14.5z"/><path d="M16 10h1.25a2.75 2.75 0 0 1 0 5.5H15.9"/><path d="M3.5 21.5h13"/></svg></a>
 
 <style>
 .sheet{position:fixed;z-index:5;inset:0;display:none;align-content:center;overflow:auto;overscroll-behavior:contain}

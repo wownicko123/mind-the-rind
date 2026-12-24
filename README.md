@@ -1,5 +1,7 @@
 # Mind the Rind
 
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/nickgardnei)
+
 Ride a wheel of cheese across the sky. Roll it, lean it, hop the gaps, and do not drop it.
 
 **[Play it in your browser](https://wownicko123.github.io/mind-the-rind/)**
